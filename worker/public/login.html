@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Lejebolig agent – log ind</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/i18n.js"></script>
+</head>
+<body>
+  <main class="login">
+    <div class="card">
+      <h2 class="brand"><img src="/favicon.svg" alt="" width="32" height="32"> Lejebolig agent</h2>
+      <p class="muted">Log ind for at se dashboardet.</p>
+      <p class="errors" id="err" hidden></p>
+      <form method="post" action="/login" class="grid">
+        <label>Adgangskode <input type="password" name="password" autocomplete="current-password" required autofocus></label>
+        <button class="btn primary" type="submit">Log ind</button>
+      </form>
+    </div>
+  </main>
+  <script>
+    const e = new URLSearchParams(location.search).get("e");
+    const msg = { wrong: "Forkert adgangskode.", locked: "For mange forsøg. Prøv igen om 15 minutter.",
+                  unset: "DASHBOARD_PASSWORD er ikke sat på Workeren.", empty: "Skriv adgangskoden." }[e];
+    translateDom(document.body);
+    document.querySelector(".login .card").prepend(langSwitch());
+    if (msg) { const el = document.getElementById("err"); el.textContent = tr(msg); el.hidden = false; }
+  </script>
+</body>
+</html>

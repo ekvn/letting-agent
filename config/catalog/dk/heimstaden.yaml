@@ -1,0 +1,61 @@
+# Heimstaden (WordPress; listings from Boligspot). See notes/heimstaden.md.
+name: heimstaden
+landlord: Heimstaden
+enabled: true
+
+discover:
+  type: html
+  url: https://www.heimstaden.dk/ledige-lejeboliger/
+  # The page lists every Heimstaden home in Denmark (~1.3 MB), so poll it less often.
+  cron: "*/5 * * * *"
+  include_zip: ["1000-2999"]     # Greater Copenhagen only; other listings are ignored
+  item_selector: a.rental-element
+  fields:
+    id: {selector: .rental-no, text: true}
+    url: {attr: href}
+    title: {attr: title, regex: "Lejebolig på (.*)"}
+    address: {attr: title, regex: "Lejebolig på (.*)"}
+    zip: {selector: .rental-title-zip, text: true}
+    rent: {selector: .details strong, text: true}
+    rooms: {text: true, regex: "(\\d+)\\s*vær"}
+    m2: {text: true, regex: "(\\d+)\\s*m²"}
+    available_from: {text: true, regex: "(\\d{2}-\\d{2}-\\d{4}|Ledig nu)"}
+    images: {selector: img, attr: src, all: true}
+
+detail:
+  type: text_regex
+  url: "{url}"
+  container: main
+  remove: [.sidebar-contact]     # leasing agent's name and e-mail
+  fields:
+    description: {regex: "Lejemålsnr\\. [\\d-]+ (.*?) Boligdata"}
+    rent: {regex: "Husleje \\(pr\\. md\\.\\) ([\\d.,]+) kr", number: true}
+    utilities: {sum_regex: ["A/C [^()]+? \\(pr\\. md\\.\\) ([\\d.,]+) kr"], zero_if: "Husleje \\(pr\\. md\\.\\)"}
+    available_from: {regex: "Ledig fra (\\d{2}-\\d{2}-\\d{4})", date: true}
+    year_built: {regex: "Byggeår: (\\d{4})", number: true}
+    pets: {regex: "Dyr tilladt: (.+?) (?:Hvidevarer|Parkering|Skole):"}
+
+submit:
+  mode: http
+  flow: cf7_form                 # agent/submit/cf7.py (Contact Form 7, "Få en fremvisning" = get a viewing)
+  form_id: boligfremvisning      # html id of the form on the listing page
+  fields:
+    your-name: "{applicant.name}"
+    your-phone: "{applicant.phone}"
+    your-email: "{applicant.email}"
+    adults: "{applicant.adults}"
+    kids: "{applicant.kids}"
+    takeover_date: "{takeover_date}"
+    comments: "{message}"
+    terms: "1"
+  success_status: mail_sent
+
+# Shown in the dashboard's suggestions ("Choose from suggestions"); not used by the agent.
+catalog:
+  country: dk
+  website: https://www.heimstaden.dk
+  area: {en: "Greater Copenhagen", da: "Storkøbenhavn"}
+  description:
+    en: "Large landlord. Heavy page, checked every 5 minutes; applies through a Contact Form 7 form."
+    da: "Stor udlejer. Tung side, tjekkes hvert 5. minut; søger via en Contact Form 7-formular."
+  checked: "2026-11-20"     # robots.txt and the form were checked on this date (see notes/)

@@ -1,0 +1,129 @@
+import { env } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import cejBody from "../../tests/fixtures/cej/search_data.remix-deferred.txt?raw";
+import { runAll, runSource } from "../src/index";
+import { CATALOG_SOURCES as SOURCES } from "../src/sources.generated";
+import type { Env } from "../src/types";
+
+const cej = SOURCES.find((s) => s.name === "cej")!;
+const NOW = new Date("2026-11-20T10:00:00Z");
+
+interface Call { url: string; body?: string }
+
+function fakeFetch(pageBody: string | null, opts: { dispatchStatus?: number } = {}) {
+  const calls: Call[] = [];
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, body: typeof init?.body === "string" ? init.body : undefined });
+    if (url.includes("api.github.com")) return new Response(null, { status: opts.dispatchStatus ?? 204 });
+    if (url.includes("ntfy")) return new Response("{}");
+    if (pageBody === null) return new Response("down", { status: 503 });
+    return new Response(pageBody);
+  }) as typeof fetch;
+  return { fetcher, calls };
+}
+
+/** Removes the first open CEJ item from the fixture, to simulate it appearing later. */
+function withoutFirstItem(body: string): { body: string; removedId: string } {
+  const [head, data] = body.split("\n").filter((l) => l.trim());
+  const doc = JSON.parse(data.slice(5));
+  const removed = doc.searchResponse.items.shift();
+  return { body: `${head}\n\ndata:${JSON.stringify(doc)}\n`, removedId: removed.id };
+}
+
+const testEnv = (): Env => ({
+  ...(env as unknown as Env),
+  GITHUB_TOKEN: "test-token",
+  GITHUB_REPO: "someone/bolig-agent",
+  NTFY_TOPIC: "test-topic",
+});
+
+describe("runSource", () => {
+  beforeEach(async () => {
+    for (const k of (await env.STATE.list()).keys) await env.STATE.delete(k.name);
+  });
+
+  it("seeds on first run, then dispatches a new open listing exactly once", async () => {
+    const e = testEnv();
+    const { body: before, removedId } = withoutFirstItem(cejBody);
+
+    const first = fakeFetch(before);
+    expect(await runSource(e, cej, NOW, first.fetcher)).toMatchObject({ status: "seeded", listings: 27 });
+    expect(first.calls.filter((c) => c.url.includes("github"))).toHaveLength(0);
+
+    const second = fakeFetch(cejBody);
+    expect(await runSource(e, cej, NOW, second.fetcher)).toMatchObject({ status: "ok", triggered: [removedId] });
+    const dispatches = second.calls.filter((c) => c.url.includes("github"));
+    expect(dispatches).toHaveLength(1);
+    expect(dispatches[0].url).toBe(
+      "https://api.github.com/repos/someone/bolig-agent/actions/workflows/apply.yml/dispatches",
+    );
+    const payload = JSON.parse(dispatches[0].body!);
+    expect(payload.ref).toBe("main");
+    expect(payload.inputs.dry_run).toBe("false"); // the profile decides
+    expect(JSON.parse(payload.inputs.listing)).toMatchObject({ source: "cej", id: removedId, open: true });
+
+    const third = fakeFetch(cejBody);
+    expect(await runSource(e, cej, NOW, third.fetcher)).toMatchObject({ status: "ok", triggered: [] });
+  });
+
+  it("retries a failed dispatch on the next run", async () => {
+    const e = testEnv();
+    const { body: before, removedId } = withoutFirstItem(cejBody);
+    await runSource(e, cej, NOW, fakeFetch(before).fetcher);
+    expect(await runSource(e, cej, NOW, fakeFetch(cejBody, { dispatchStatus: 500 }).fetcher)).toMatchObject({
+      triggered: [],
+    });
+    expect(await runSource(e, cej, NOW, fakeFetch(cejBody).fetcher)).toMatchObject({ triggered: [removedId] });
+  });
+
+  it("keeps a listing pending until GitHub is configured", async () => {
+    const e = { ...testEnv(), GITHUB_TOKEN: undefined };
+    const { body: before, removedId } = withoutFirstItem(cejBody);
+    await runSource(e, cej, NOW, fakeFetch(before).fetcher);
+    expect(await runSource(e, cej, NOW, fakeFetch(cejBody).fetcher)).toMatchObject({ triggered: [] });
+    expect(await runSource(testEnv(), cej, NOW, fakeFetch(cejBody).fetcher)).toMatchObject({ triggered: [removedId] });
+  });
+
+  it("guards against many new listings at once", async () => {
+    const e = testEnv();
+    await env.STATE.put("state:cej", JSON.stringify({}));
+    const run = fakeFetch(cejBody);
+    expect(await runSource(e, cej, NOW, run.fetcher)).toMatchObject({ status: "guarded" });
+    expect(run.calls.filter((c) => c.url.includes("github"))).toHaveLength(0);
+    expect(run.calls.filter((c) => c.url.includes("ntfy"))).toHaveLength(1);
+  });
+
+  it("counts failures, alerts at five and leaves state untouched", async () => {
+    const e = testEnv();
+    await env.STATE.put("state:cej", JSON.stringify({ x: [1, 1] }));
+    let pushes = 0;
+    for (let i = 0; i < 5; i++) {
+      const run = fakeFetch(null);
+      expect(await runSource(e, cej, NOW, run.fetcher)).toMatchObject({ status: "error" });
+      pushes += run.calls.filter((c) => c.url.includes("ntfy")).length;
+    }
+    expect(pushes).toBe(1);
+    expect(await env.STATE.get("state:cej")).toBe(JSON.stringify({ x: [1, 1] }));
+    await runSource(e, cej, NOW, fakeFetch(cejBody).fetcher);
+    expect(await env.STATE.get("fail:cej")).toBeNull();
+  });
+
+  it("treats an empty page as a failure", async () => {
+    const run = fakeFetch('{"searchResponse":{"items":[]}}');
+    expect(await runSource(testEnv(), cej, NOW, run.fetcher)).toMatchObject({
+      status: "error",
+      error: "no listings parsed",
+    });
+  });
+});
+
+describe("runAll", () => {
+  it("does nothing when the kill switch is off", async () => {
+    await env.STATE.put("ENABLED", "false");
+    const run = fakeFetch(cejBody);
+    expect(await runAll(testEnv(), NOW, run.fetcher)).toEqual([]);
+    expect(run.calls).toHaveLength(0);
+    await env.STATE.delete("ENABLED");
+  });
+});

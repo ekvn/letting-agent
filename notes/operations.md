@@ -1,0 +1,117 @@
+# Setup and operations
+
+Detection, filters, scoring and pushes run in the cloud; real submissions only happen when you allow them (see "Real submissions" below). The step-by-step setup is in the README; this note adds operational details.
+
+```
+Cloudflare Worker (every minute) → workflow_dispatch → GitHub Actions: filters → LLM score → submit or push
+```
+
+## 1. ntfy
+1. Install the ntfy app and subscribe to a long random topic, e.g. `bolig-` + 20 random characters. The topic name works like a password: anyone who knows it can read along.
+2. The same topic is used as `NTFY_TOPIC` in both places below.
+
+## 2. GitHub (the agent)
+Secrets are set from a local copy that is never committed:
+```bash
+cp config/profile.example.yaml config/profile.yaml   # fill in
+cp config/message.example.md config/message.md       # write your own text
+gh secret set PROFILE_YAML < config/profile.yaml
+gh secret set MESSAGE_MD < config/message.md
+gh secret set GEMINI_API_KEY
+gh secret set NTFY_TOPIC
+```
+`GEMINI_API_KEY` is free at https://aistudio.google.com/apikey (no payment card). `LLM_MODEL` overrides the default model (`gemini-3.8-flash`).
+
+Claude instead: `gh variable set LLM_PROVIDER --body claude` and `gh secret set ANTHROPIC_API_KEY` (needs API credit; default model `claude-opus-5-5`).
+
+Test the workflow by hand with a saved listing:
+```bash
+gh workflow run apply.yml -f listing="$(cat tests/fixtures/listings/kereby_28738.json)"
+```
+
+## 3. Cloudflare (the Worker)
+```bash
+cd worker && npm ci
+npx wrangler login
+npx wrangler kv namespace create STATE     # paste the id into wrangler.jsonc
+npx wrangler secret put GITHUB_REPO        # e.g. owner/bolig-agent
+npx wrangler secret put GITHUB_TOKEN       # fine-grained PAT: this repository only, Actions: read and write
+npx wrangler secret put NTFY_TOPIC
+npx wrangler deploy
+```
+The first run per source only fills KV (seed) and starts nothing. Follow the log with `npx wrangler tail`.
+
+## Choosing sites
+A new installation follows **no sites** until you choose them:
+- Dashboard → *Hjemmesider / Websites* → "Vælg fra forslag / Choose from suggestions": pick your country and add the suggested sites with one click (`config/catalog/<country>/`). Added sites are fetched from the next minute; nothing is sent until you turn on "Send for alvor / Send for real" for the site and turn off dry run.
+- Or add any site from its address ("Tilføj hjemmeside / Add website"): the `suggest` workflow builds and tests an adapter, which you approve.
+- Without the dashboard: copy adapters into `config/sources/` (see `config/sources/README.md`) and deploy.
+
+Sources saved in the dashboard live in D1. Changing a file in `config/catalog/` does not change a source you already added; edit it in the dashboard (or add it again).
+
+## Safety nets in the Worker
+- **Kill switch:** `npx wrangler kv key put --binding STATE --remote ENABLED false` (turn it back on with `true` or by deleting the key), the toggle in the dashboard, or disable the workflow on GitHub.
+- **Many new at once** (over `MAX_TRIGGERS_PER_RUN`, default 5): nothing is passed on, they are marked as seen, and a push is sent. It usually means the page or its ids changed.
+- **Failures:** 5 failed runs in a row on a source give a push (then one per hour). An empty list counts as a failure, so a changed page does not make every listing look new.
+- **A failed dispatch** is retried the next minute.
+
+## Free-tier limits (check when deploying)
+- Gemini API free tier: free for e.g. `gemini-3.8-flash`. Per-minute/per-day limits are at https://aistudio.google.com/rate-limit (per project). The agent only calls the LLM for listings that pass the hard filters, so it is a few calls a day. Hitting the limit gives an error push.
+- The free tier is often busy (503 "high demand"). Every call therefore has a 60 s timeout and 3 attempts, and if `gemini-3.8-flash` fails, `gemini-3.5-flash-lite` is tried (change with `LLM_FALLBACK_MODEL`). The first live test on 2026-11-20 took 2 min 7 s from start to score, so expect minutes rather than seconds at times. In the EEA, Google's paid-tier data terms also apply to the free tier, so prompts are not used to improve their products (terms as of 2026-11-20).
+- Workers free: 100,000 requests/day and **10 ms CPU per invocation**. Parsing is designed to be cheap (JSON.parse, HTMLRewriter, YAML converted at build time), but CPU use has **not been measured** yet. Check "CPU time" in the Cloudflare dashboard after deploying.
+- KV free: 100,000 reads and 1,000 writes/day. The Worker reads about 7,000 times/day and only writes when something changes.
+- GitHub Actions: 2,000 free minutes/month for a private repository; one run takes about 1 minute. Unlimited for a public repository.
+
+## Local
+```bash
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+.venv/bin/python -m pytest
+.venv/bin/python -m agent.run --listing "$(cat tests/fixtures/listings/kereby_28738.json)"   # calls the LLM
+cd worker && npm ci && npm test
+npx wrangler dev --test-scheduled   # and: curl "http://localhost:8787/__scheduled?cron=*+*+*+*+*"
+```
+Without `NTFY_TOPIC` pushes are printed to the terminal, and without `GITHUB_TOKEN` the Worker only logs what it would have started.
+
+## Measured live (2026-11-20)
+- Deployed around 13:52 UTC; first cron run at 14:00 (seed: 28 CEJ, 17 Kereby). New cron triggers can take up to 15 min.
+- Worker detects a listing → workflow started: **5 s** (14:08:26 → 14:08:31).
+- Detection → agent running in Actions: **21 s** (runner start-up).
+- LLM score with the Gemini free tier: **about 2 min** when busy (the fallback model answered). The whole chain to the push: about 2.5 min.
+
+## Dashboard (optional)
+Turned on by setting a password on the Worker. Choose a long password; it also signs the login cookie, so a new password signs everyone out:
+```bash
+cd worker && npx wrangler secret put DASHBOARD_PASSWORD
+```
+Then open the Worker's address (`https://bolig-agent.<account>.workers.dev`) and sign in.
+
+- **Overview:** key figures, sources with the number of open listings, charts (per week, score, time from detection, per source) and the latest events.
+- **Listings:** every assessed listing; record the landlord's answer (applied manually, viewing, offer, rejected, declined).
+- **Criteria → LLM assessment:** soft wishes as a list with a weight (must / important / nice / avoid) and clickable suggestions; which listing facts the LLM may see (description, address/floor, price per m², year built …, never your personal details); the score to apply from (`min_score`) and to get a "low score" push from (`notify_min_score`); a preview of exactly what the LLM gets. An old free-text wish is split into items the first time it is opened and is used by the agent until you save.
+- **Text:** several application texts, each in its own tab. The first is the default; the others have a rule (websites, postcodes, rooms) stored as `message_rules` in the profile. Character counter against the landlords' limits, preview, and a table of which text the latest listings would get.
+- **Language:** DA/EN in the header and on the login page (the default follows the browser).
+- **Criteria / Applicant / Text** are stored in D1 with a version number. The agent uses them from the next run (`PROFILE_YAML`/`MESSAGE_MD` are only a fallback).
+- **Websites:** choose sites from the suggestions for your country, turn sites on/off, allow real submissions per site. **Add website:** paste the address of the page with available homes and press "Build automatically" (runs the `suggest` workflow on GitHub, about 1–2 min). The proposal opens in fields with a test result; adjust and press "Approve and save". "Fill in yourself" gives the same fields empty. "Test" fetches the page once and shows what the adapter finds.
+- **Change log:** every version, with restore.
+- Without `DASHBOARD_PASSWORD` the dashboard routes answer 404 and everything runs with ntfy only.
+
+- **Live / Demo / Test** (switch in the header, remembered in the browser): each mode has its own D1 database (`bolig-agent`, `bolig-agent-demo`, `bolig-agent-test`) and its own KV prefix (`demo:`, `test:`). The Worker chooses from the `X-Bolig-Mode` header, so demo and test cannot read or change real data. Cron always runs live.
+- **Demo:** example data made by the real agent (`agent/demo.py`, ~150 invented listings through `run.process` with fake landlord pages, rule-based score, no LLM, no push). Make new data with "Make new demo data" in the banner or `gh workflow run demo.yml`. "Add website" shows a fixed example proposal. **Public link:** `https://bolig-agent.<account>.workers.dev/demo` needs no login and can only show, not change.
+- **Test (System check):** (1) Worker checks: D1, KV, each source's list page (read only), the GitHub token, the agent API; with "Real integrations" also a push with `[TEST]`. (2) The whole chain: the Worker puts a synthetic profile, text and a sandbox source in the test database and starts `apply.yml` with `mode=test`. The listing and the form live on the Worker itself (`/sandbox/<id>/…`, open for 2 hours per run); the agent refuses everything outside the sandbox. Mock = rule-based score and push only in the log; real = one Gemini call and a `[TEST]` push. Measured 2026-11-20: both runs "submitted", the form received by the sandbox, the live database unchanged.
+
+Local: put `DASHBOARD_PASSWORD` and `AGENT_TOKEN` in `worker/.dev.vars` (git-ignored), run `npx wrangler d1 migrations apply <db> --local` for all three databases and `npx wrangler dev`. Demo data locally: `WORKER_URL=http://localhost:8799 AGENT_TOKEN=… BOLIG_MODE=demo python -m agent.demo --reset`.
+
+## Real submissions
+The Worker starts the workflow with `dry_run=false`, so the profile decides whether anything is sent. A real submission only happens when **all** of these hold:
+1. Dashboard → Websites: "Dry run for all" is **off**.
+2. The source has "Send for real" turned on (`limits.live_sources`).
+3. The source has `submit.mode: http` with a complete setup (e.g. the form's CSS selector and at least one field). Manual and LLM sources never send, and an incomplete setup stops with a push. If the page has a captcha, the agent always stops.
+4. Storage answers: the claim in D1 is approved (not applied before, daily limit not reached, kill switch not on).
+
+Emergency brakes: the kill switch at the top of the dashboard, `ENABLED=false` in KV, `FORCE_DRY_RUN=true` as a variable on the Worker, or disable the `apply` workflow on GitHub.
+
+## LLM proposals for unknown forms
+```bash
+python -m agent.submit.fallback_agent https://landlord.example/home/123
+```
+Prints a proposed `submit:` block (flow `form_post`) and the request it would make. Nothing is sent. Sources with `submit.mode: llm` get the proposal in the push and under "Details" in the dashboard.

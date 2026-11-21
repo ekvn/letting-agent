@@ -1,0 +1,74 @@
+# Started by the Cloudflare Worker (workflow_dispatch) for each new open listing.
+# Hard filters -> LLM score -> prepare the application -> push. Dry-run unless
+# dry_run is "false" here AND the profile allows live sending for the source
+# (limits.dry_run: false and the source in limits.live_sources).
+# The Worker dispatches with dry_run "false", so for automatic runs the profile
+# (the dashboard) decides. Manual runs default to "true".
+# mode "test" (from the dashboard's Systemtjek) runs against the Worker's own
+# sandbox only, with the test database's synthetic settings; mock "true" uses the
+# rule-based scorer and only prints pushes. See agent/run.py.
+name: apply
+
+on:
+  workflow_dispatch:
+    inputs:
+      listing:
+        description: Listing JSON from the Worker
+        required: true
+        type: string
+      dry_run:
+        description: '"false" allows a real submission (the profile must allow it too)'
+        required: false
+        default: "true"
+        type: string
+      mode:
+        description: live | test (test only posts to the Worker's sandbox)
+        required: false
+        default: live
+        type: string
+      mock:
+        description: '"true" (test mode): rule-based score, pushes only printed'
+        required: false
+        default: "false"
+        type: string
+
+# One run per listing at a time; a second dispatch for the same listing waits.
+concurrency:
+  group: apply-${{ fromJSON(inputs.listing).source }}-${{ fromJSON(inputs.listing).id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install .
+      - name: Filter, score and notify
+        run: python -m agent.run
+        env:
+          LISTING_JSON: ${{ inputs.listing }}
+          PROFILE_YAML: ${{ secrets.PROFILE_YAML }}
+          MESSAGE_MD: ${{ secrets.MESSAGE_MD }}
+          APPLICANT_NAME: ${{ secrets.APPLICANT_NAME }}
+          APPLICANT_EMAIL: ${{ secrets.APPLICANT_EMAIL }}
+          APPLICANT_PHONE: ${{ secrets.APPLICANT_PHONE }}
+          APPLICANT_BIRTH_DATE: ${{ secrets.APPLICANT_BIRTH_DATE }}
+          LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'gemini' }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run == 'false' && 'false' || 'true' }}
+          BOLIG_MODE: ${{ inputs.mode || 'live' }}
+          BOLIG_MOCK: ${{ inputs.mock == 'true' && 'true' || 'false' }}

@@ -1,0 +1,48 @@
+# degewo, Berlin's largest municipal housing company. See notes/countries.md.
+# The inquiry form has Friendly Captcha, which the agent never works around, so it
+# only notifies.
+name: degewo
+landlord: degewo
+enabled: true
+
+discover:
+  type: html
+  url: https://www.degewo.de/immosuche
+  item_selector: div.c-teaser.c-teaser--apartment
+  fields:
+    id: {selector: a.c-headline--linked, attr: href, regex: "/details/([^/?#]+)"}
+    url: {selector: a.c-headline--linked, attr: href}
+    title: {selector: a.c-headline--linked, text: true}
+    address: {selector: p, text: true, regex: "^\\s*([^|]+?)\\s*\\|"}
+    city: {selector: p, text: true, regex: "\\|\\s*(.+?)\\s*$"}
+    rent: {selector: dl.c-definition-list__list, text: true, regex: "([\\d.]+,\\d{2})\\s*€\\s*Warmmiete"}   # incl. running costs
+    rooms: {selector: dl.c-definition-list__list, text: true, regex: "(\\d+(?:,\\d)?)\\s*Zimmer"}
+    m2: {selector: dl.c-definition-list__list, text: true, regex: "([\\d.]*\\d,\\d+|\\d+)\\s*m²"}
+
+detail:
+  type: text_regex
+  url: "{url}"
+  container: main
+  fields:
+    rent: {regex: "Nettokaltmiete ([\\d.,]+) €", number: true}
+    utilities: {sum_regex: ["Betriebskosten \\(kalt\\) ([\\d.,]+) €", "Betriebskosten \\(warm\\) ([\\d.,]+) €"]}
+    available_from: {regex: "frei ab (\\d{2}\\.\\d{2}\\.\\d{4})", date: true}
+    year_built: {regex: "Baujahr (\\d{4})", number: true}
+    energy_label: {regex: "Energieeffizienz ([A-H]\\+*)"}
+    description: {regex: "(Objektdetails .{20,800}?) Adresse:"}
+    facilities: {regex: "Ausstattung ([^.]{5,600}?) Wichtige Hinweise"}
+    terms: {regex: "Wichtige Hinweise (.{20,800}?)(?: Bitte beachten| Kontakt|$)"}
+
+submit:
+  mode: manual
+  reason: "degewo's inquiry form has a captcha (Friendly Captcha): send the inquiry yourself from the link."
+
+# Shown in the dashboard's suggestions ("Choose from suggestions"); not used by the agent.
+catalog:
+  country: de
+  website: https://www.degewo.de
+  area: {en: "Berlin", da: "Berlin"}
+  description:
+    en: "Berlin's largest municipal landlord. Push only: the inquiry form has a captcha. Some homes need a WBS (housing permit)."
+    da: "Berlins største kommunale udlejer. Kun push: forespørgselsformularen har captcha. Nogle boliger kræver WBS (boligtilladelse)."
+  checked: "2026-11-21"     # robots.txt and how to apply were checked on this date (see notes/countries.md)

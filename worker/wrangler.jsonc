@@ -1,0 +1,32 @@
+{
+  // Detection Worker: polls sources every minute, diffs against KV, triggers GitHub Actions.
+  // Secrets (set with `npx wrangler secret put <NAME>`): GITHUB_TOKEN, GITHUB_REPO, NTFY_TOPIC, AGENT_TOKEN,
+  // and DASHBOARD_PASSWORD to turn on the dashboard (leave it unset for ntfy only).
+  "name": "bolig-agent",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "build": { "command": "node scripts/gen-sources.mjs" },
+  // One invocation per trigger. Heavy pages use "*/5 * * * *" (discover.cron in the source YAML).
+  "triggers": { "crons": ["* * * * *", "*/5 * * * *"] },
+  "kv_namespaces": [
+    // Your own namespace: `npx wrangler kv namespace create STATE`, then paste its id here.
+    { "binding": "STATE", "id": "903c04b1af454917a61d07bae26b06aa" }
+  ],
+  "d1_databases": [
+    // Your own database: `npx wrangler d1 create bolig-agent`, then paste its id here,
+    // and run `npx wrangler d1 migrations apply bolig-agent --remote`.
+    { "binding": "DB", "database_name": "bolig-agent", "database_id": "c6cee06c-8bc7-4705-bec3-2a98b3822737", "migrations_dir": "migrations" },
+    // Demo (synthetic example data) and test (sandbox runs) live in their own databases,
+    // so those modes physically cannot read or change real data.
+    { "binding": "DEMO_DB", "database_name": "bolig-agent-demo", "database_id": "f48a1356-bcf3-4e44-a304-8990d0628f3d", "migrations_dir": "migrations" },
+    { "binding": "TEST_DB", "database_name": "bolig-agent-test", "database_id": "95103cb7-9965-40bc-9bda-1b5f8e62c0d1", "migrations_dir": "migrations" }
+  ],
+  // Dashboard files. The Worker runs first on every request, so nothing is served without login.
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  "vars": {
+    "GITHUB_WORKFLOW": "apply.yml",
+    "GITHUB_REF": "main",
+    "MAX_TRIGGERS_PER_RUN": "5"
+  },
+  "observability": { "enabled": true }
+}

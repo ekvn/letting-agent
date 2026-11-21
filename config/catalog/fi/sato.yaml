@@ -1,0 +1,44 @@
+# SATO (Helsinki region, Tampere, Turku). See notes/countries.md.
+# Applying needs strong electronic identification (Finnish bank ID), so the agent
+# only notifies.
+name: sato
+landlord: SATO
+enabled: true
+
+discover:
+  type: html
+  url: https://www.sato.fi/fi/vuokra-asunnot
+  cron: "*/5 * * * *"           # a 2 MB page: every 5 minutes
+  item_selector: li.list-none
+  fields:
+    id: {selector: a, attr: id}
+    url: {selector: a, attr: href}
+    title: {selector: p.font-bold, text: true}
+    address: {selector: p.font-bold, text: true}
+    city: {selector: p.font-normal, text: true, regex: "^\\s*([^,]+),"}
+    m2: {selector: p.font-normal, text: true, regex: "([\\d,]+)\\s*m²"}
+    rooms: {selector: p.font-normal, text: true, regex: "m²\\s*·\\s*(\\d+)\\s*h"}
+    rent: {selector: span.flex, text: true, regex: "([\\d\\s]+)\\s*€"}
+
+detail:
+  type: text_regex
+  url: "{url}"
+  container: main
+  fields:
+    rent: {regex: "Vuokra ([\\d\\s]+) €/k", number: true}
+    utilities: {regex: "Vesimaksu ([\\d,]+) €/hlö/kk", number: true}   # water, per person per month
+    description: {regex: "Lisää suosikkeihin (.{100,4000}?) Vuokraan sisältyvät"}
+
+submit:
+  mode: manual
+  reason: "SATO requires strong electronic identification (bank ID) to apply: apply yourself from the link."
+
+# Shown in the dashboard's suggestions ("Choose from suggestions"); not used by the agent.
+catalog:
+  country: fi
+  website: https://www.sato.fi
+  area: {en: "Helsinki region, Tampere, Turku", da: "Helsingfors-området, Tampere, Turku"}
+  description:
+    en: "About 25,000 rental homes. Push only: applying needs Finnish bank ID."
+    da: "Omkring 25.000 lejeboliger. Kun push: ansøgning kræver finsk bank-ID."
+  checked: "2026-11-21"     # robots.txt and how to apply were checked on this date (see notes/countries.md)

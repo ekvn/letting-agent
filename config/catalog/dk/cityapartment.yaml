@@ -1,0 +1,47 @@
+# City Apartment (WordPress/Elementor). The contact form has reCAPTCHA, so the
+# agent only notifies. See notes/cityapartment.md.
+name: cityapartment
+landlord: City Apartment
+enabled: true
+
+discover:
+  type: html
+  url: https://cityapartment.dk/apartment-rentals-copenhagen/
+  item_selector: div.type-cityapartments
+  fields:
+    id: {attr: class, regex: "post-(\\d+)"}
+    url: {selector: "a[href*='/cityapartments/']", attr: href}
+    title: {text: true, regex: "(\\d+-room apartment in .+?)\\s+\\d+\\s*m²"}
+    address: {text: true, regex: "m²\\s+(.+?)\\s+Zip code"}
+    zip: {text: true, regex: "Zip code\\s*(\\d{4})"}
+    available_from: {text: true, regex: "Available from\\s*(\\d{2}/\\d{2}/\\d{4})"}
+    rent: {text: true, regex: "(\\d[\\d.,]*)\\s*DKK"}
+    m2: {text: true, regex: "(\\d+)\\s*m²"}
+    rooms: {text: true, regex: "(\\d+)-room"}
+    images: {selector: img.swiper-slide-image, attr: data-lazy-src, all: true}
+
+detail:
+  type: text_regex
+  url: "{url}"
+  fields:
+    description: {regex: "About (.*?) \\d[\\d.,]* DKK/md\\."}
+    rent: {regex: "(\\d[\\d.,]*) DKK/md\\. Heating", number: true}
+    utilities: {sum_regex: ["Heating (\\d[\\d.,]*|Included)", "Water (\\d[\\d.,]*|Included)"]}
+    available_from: {regex: "Available from (\\d{2}/\\d{2}/\\d{4})", date: true}
+    deposit: {regex: "Deposit (\\d[\\d.,]*) DKK", number: true}
+    furnished: {regex: "(Unfurnished|Furnished)"}
+    pets: {regex: "(No pets|Pets allowed)"}
+
+submit:
+  mode: manual
+  reason: "City Apartments formular har reCAPTCHA, så agenten må ikke udfylde den."
+
+# Shown in the dashboard's suggestions ("Choose from suggestions"); not used by the agent.
+catalog:
+  country: dk
+  website: https://cityapartment.dk
+  area: {en: "Copenhagen (also outside)", da: "København (også udenfor)"}
+  description:
+    en: "Push only: the application form has reCAPTCHA, which the agent never works around."
+    da: "Kun push: ansøgningsformularen har reCAPTCHA, som agenten aldrig omgår."
+  checked: "2026-11-20"     # robots.txt and the form were checked on this date (see notes/)

@@ -1,0 +1,19 @@
+{
+  "source": "cej",
+  "landlord": "CEJ Udlejning",
+  "id": "d7931a7bccfe42db8c176bdec0ba9190",
+  "url": "https://udlejning.cej.dk/boliger/d7931a7bccfe42db8c176bdec0ba9190",
+  "title": "Stor 2-værelses lejlighed på skønne Rantzausgade",
+  "address": "Rantzausgade 60C, 3., th",
+  "zip": "2200",
+  "city": "København N",
+  "m2": 87,
+  "rooms": 2,
+  "rent": 16900,
+  "available_from": "2027-01-01",
+  "status": "available",
+  "status_detail": null,
+  "images": [],
+  "open": true,
+  "detected_at": "2026-11-20T10:00:00.000Z"
+}

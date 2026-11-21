@@ -1,0 +1,19 @@
+{
+  "source": "kereby",
+  "landlord": "Kereby",
+  "id": "28738",
+  "url": "https://kereby.dk/bolig/heimdalsgade-10b-st-2200-kobenhavn-n/",
+  "title": "5 vær. på Nørrebro",
+  "address": "Heimdalsgade 10B, st.",
+  "zip": "2200",
+  "city": "København N",
+  "m2": 95,
+  "rooms": 5,
+  "rent": 25333,
+  "available_from": null,
+  "status": "available",
+  "status_detail": null,
+  "images": ["https://media.jorato.com/images/case/a54cc26c-fce9-47aa-8b23-3a2aa7445f94/ffa52d16-51d6-4b28-819c-170fe6e7cc50/main.webp"],
+  "open": true,
+  "detected_at": "2026-11-20T10:00:00.000Z"
+}

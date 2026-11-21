@@ -1,0 +1,42 @@
+# Capital Bolig (WordPress/Avada). Applications go by e-mail or phone to the
+# leasing agent, so the agent only notifies. See notes/capitalbolig.md.
+name: capitalbolig
+landlord: Capital Bolig
+enabled: true
+
+discover:
+  type: html
+  url: https://capitalbolig.dk/ledige-lejemaal/
+  item_selector: li[data-post-card-id]
+  fields:
+    id: {selector: a.fusion-column-anchor, attr: href, regex: "/bolig/([^/]+)/"}
+    url: {selector: a.fusion-column-anchor, attr: href}
+    title: {text: true, regex: "^(.+?\\d{4} [^\\d]+?)\\s+\\d+(?:[.,]\\d+)?\\s*m2"}
+    address: {text: true, regex: "^(.+?\\d{4} [^\\d]+?)\\s+\\d+(?:[.,]\\d+)?\\s*m2"}
+    m2: {text: true, regex: "\\b(\\d+(?:[.,]\\d+)?)\\s*m2"}
+    rooms: {text: true, regex: "\\b(\\d+)\\s*værelser"}
+
+detail:
+  type: text_regex
+  url: "{url}"
+  fields:
+    description: {regex: "Om boligen (.*?) Se billeder"}
+    rent: {regex: "Husleje ([\\d.,]+) kr", number: true}
+    utilities: {sum_regex: ["Aconto varme ([\\d.,]+|Inkl)", "Aconto vand ([\\d.,]+|Inkl)"]}
+    available_from: {regex: "Overtagelsesdato (\\d{2}/\\d{2}/\\d{4})", date: true}
+    deposit: {regex: "Depositum ([\\d.,]+) kr", number: true}
+    pets_allowed: {regex: "Husdyr (Ja|Nej)"}
+
+submit:
+  mode: manual
+  reason: "Capital Bolig har ingen ansøgningsformular; skriv eller ring til udlejningskonsulenten fra annoncen."
+
+# Shown in the dashboard's suggestions ("Choose from suggestions"); not used by the agent.
+catalog:
+  country: dk
+  website: https://capitalbolig.dk
+  area: {en: "Copenhagen", da: "København"}
+  description:
+    en: "Push only: there is no application form, you contact the letting agent yourself."
+    da: "Kun push: der er ingen ansøgningsformular, du kontakter selv udlejningskonsulenten."
+  checked: "2026-11-20"     # robots.txt and the form were checked on this date (see notes/)

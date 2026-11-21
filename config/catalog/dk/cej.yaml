@@ -1,0 +1,57 @@
+# CEJ Udlejning, built on the boligio platform (Remix). See notes/cej.md.
+name: cej
+landlord: CEJ Udlejning
+enabled: true
+
+discover:
+  type: json
+  # Remix loader data for the search page; returns text/remix-deferred.
+  url: https://udlejning.cej.dk/find-bolig/overblik?p=sj%C3%A6lland&_data=routes%2Fsearch%2Flayout
+  format: remix-deferred         # json | remix-deferred
+  items_path: searchResponse.items
+  url_template: https://udlejning.cej.dk/boliger/{id}
+  fields:
+    id: id
+    title: name
+    address: location.address
+    zip: location.zipCode
+    city: location.city
+    m2: floorSize
+    rooms: numberOfRooms
+    rent: price.amount
+    available_from: availableFrom
+    status: status
+    status_detail: statusDescriptor
+    images: photos
+  # A listing is open for applications when every field matches.
+  open_when:
+    status: available
+    status_detail: null
+
+detail:
+  type: embedded_json
+  url: "{url}"
+  marker: "window.__remixContext = "
+  root: [state, loaderData, routes/residences/residence]
+  fields:
+    description: description
+    year_built: yearBuilt
+    energy_label: energyLabel
+    amenities: amenities
+    deposit: securityDeposit.amount
+    utilities: onAccountMonthly.amount
+
+submit:
+  mode: http
+  flow: boligio_contact          # agent/submit/boligio.py
+  url: https://udlejning.cej.dk/kontakt?_data=routes%2Fcontact
+
+# Shown in the dashboard's suggestions ("Choose from suggestions"); not used by the agent.
+catalog:
+  country: dk
+  website: https://udlejning.cej.dk
+  area: {en: "Copenhagen and Zealand", da: "København og Sjælland"}
+  description:
+    en: "Large letting agent. Listings from a JSON endpoint every minute; applies through the contact form."
+    da: "Stor udlejer. Annoncer fra et JSON-endpoint hvert minut; søger via kontaktformularen."
+  checked: "2026-11-20"     # robots.txt and the form were checked on this date (see notes/)

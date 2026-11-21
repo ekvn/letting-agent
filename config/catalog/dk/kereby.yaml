@@ -1,0 +1,58 @@
+# Kereby, WordPress + Jorato. See notes/kereby.md.
+name: kereby
+landlord: Kereby
+enabled: true
+
+discover:
+  type: html
+  url: https://kereby.dk/bolig/
+  item_selector: article.jorato-case-card
+  fields:
+    # {attr: X} reads an attribute on the item element itself.
+    # {selector: S, attr: X} / {selector: S, text: true} read a descendant.
+    # all: true collects every match into a list.
+    id: {attr: data-card-id}
+    status: {attr: data-state}
+    zip: {attr: data-zip}
+    rooms: {attr: data-rooms}
+    rent: {attr: data-rent}
+    m2: {attr: data-size}
+    url: {selector: a.jorato-case-card__link, attr: href}
+    title: {selector: .jorato-case-card__headline, text: true}
+    address: {selector: .jorato-case-card__location-text, text: true}
+    images: {selector: img.jorato-case-card__slide-img, attr: src, all: true}
+  open_when:
+    status: available
+
+detail:
+  type: embedded_json
+  url: "{url}"
+  marker: 'console.log("[jorato-templates] case snapshot", '
+  root: [channel]
+  fields:
+    description: [descriptions.tenancy, descriptions.property, descriptions.area]
+    available_from: availableFrom
+    energy_label: energyLabel.energyClassification
+    deposit: deposit.amount.value
+    # Monthly expenses on top of rent (heating, water, resident representation, ...).
+    utilities: {sum: expenses, value: amount.value}
+    pets_allowed: petsAllowed
+    facilities: tenancyFacilities
+    terms: terms
+
+submit:
+  mode: http
+  flow: jorato_booking           # agent/submit/jorato.py ("Book fremvisning")
+  # Endpoints, nonce, time slots and case id are read from the listing page.
+  config_marker: "joratoTemplatesCaseDetail = "
+  max_message_length: 500
+
+# Shown in the dashboard's suggestions ("Choose from suggestions"); not used by the agent.
+catalog:
+  country: dk
+  website: https://kereby.dk
+  area: {en: "Copenhagen", da: "København"}
+  description:
+    en: "Period and new-build flats. Books a viewing automatically (Jorato), at most one per time slot."
+    da: "Herskabelige og nyere lejligheder. Booker en fremvisning automatisk (Jorato), aldrig to på samme tid."
+  checked: "2026-11-20"     # robots.txt and the form were checked on this date (see notes/)

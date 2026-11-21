@@ -1,0 +1,77 @@
+# Copy to config/profile.yaml for local runs. In GitHub Actions the whole file is
+# read from the PROFILE_YAML secret. Never commit a real profile.
+
+search:
+  # A listing passes the area filter if its zip code is in `zip_codes`
+  # OR its city/address contains one of `areas` (case-insensitive).
+  # Zip codes can be single ("2100") or ranges ("1000-1499").
+  zip_codes: ["1000-1499", "2000", "2100", "2200", "2300"]
+  areas: ["Frederiksberg", "Østerbro", "København K"]
+  min_m2: 70
+  max_total_rent: 16000    # monthly rent + aconto (utilities) in DKK; checked after the listing page is read
+  # max_rent: 15000        # optional: limit on the rent alone, excluding aconto
+  min_rooms: 3
+  # Soft wishes, judged by the LLM. Weight: must | important | nice | avoid.
+  # (Older profiles may use `wishes:` free text instead; the list wins if both are set.)
+  wish_list:
+    - {text: "Older period building (before 1940)", weight: important}
+    - {text: "High ceilings", weight: important}
+    - {text: "Balcony", weight: nice}
+    - {text: "Ground floor", weight: avoid}
+  # What the LLM may see of each listing (default: all but deposit, pets and landlord).
+  # description, title, address, area, size, rent, rent_per_m2, available_from,
+  # building, facilities, terms, deposit, pets, landlord
+  # llm_inputs: [description, address, area, size, rent_per_m2, building]
+  min_score: 70            # 0-100; apply (or push "match") from this score
+  notify_min_score: 50     # push "lav score" only from this score (with notify.on_low_score)
+
+# Optional: pick another application text for some listings. Extra texts are
+# config/messages/<name>.md (or templates saved in the dashboard). The first rule
+# whose conditions all match wins; otherwise the default text (message.md) is used.
+# message_rules:
+#   - {template: kort, sources: [kereby]}       # Kereby allows 500 characters
+#   - {template: familie, min_rooms: 4, zip_codes: ["2000-2999"]}
+
+limits:
+  # Real submissions need dry_run: false, the source in live_sources, and the
+  # workflow started with dry_run=false. Otherwise the request is only shown.
+  dry_run: true
+  live_sources: []         # e.g. [kereby]
+  max_submissions_per_day: 5
+
+notify:
+  on_filtered: false       # push for listings rejected by the hard filters (noisy)
+  on_low_score: true       # push for listings rejected by the LLM score
+
+# Personal details. In Actions, APPLICANT_* secrets override these values.
+applicant:
+  name: "Navn Efternavn"
+  email: "navn@example.com"
+  phone: "12345678"
+  birth_date: "1990-01-31"        # CEJ requires it
+  adults: 1                       # Heimstaden: adults in the household
+  kids: 0                         # Heimstaden: children in the household
+  household: single               # CEJ: single | family | couple | group
+  occupation: employed            # CEJ: employed | student | unemployed | retired
+  children: false
+  pets: false
+  shareable: false
+  parking: false
+  # Earliest date you can take over a lease ("2026-12-01"), or `listing` to
+  # always accept the takeover date stated in the listing.
+  move_in_from: "2026-12-01"
+  language: danish                # danish | english
+
+# Viewing bookings (Kereby / Jorato).
+booking:
+  time: "17:00"
+  day: earliest                   # first weekday the landlord allows
+  # Screening confirmations the agent may give on your behalf. Any question id
+  # not listed here stops the run and sends a push instead.
+  confirmations:
+    rki_not_present: true                 # "I am not registered with RKI"
+    # Confirm only if the asked date is on/after applicant.move_in_from
+    # (always confirmed when move_in_from is `listing`).
+    tenancy_takeover_by_date: move_in_from
+    # no_pet: true                  # "I have no pets"
+    # max_occupants: household_size # confirm only if adults + kids <= the number asked

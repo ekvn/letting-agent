@@ -1,0 +1,250 @@
+<p align="center"><img src="docs/logo.svg" alt="" width="96" height="96"></p>
+<p align="center"><a href="https://buymeacoffee.com/lejeboligagent"><img src="docs/buy-me-a-coffee.png" alt="Buy me a coffee" height="44"></a></p>
+<h1 align="center">Letting Agent</h1>
+<p align="center">Watches Danish landlords' websites for new rental listings and applies through the landlord's own form within minutes. Free to run.<br><sub>Danish name: <b>Lejebolig agent</b>.</sub></p>
+
+---
+
+Popular apartments in Copenhagen are often gone within hours. Letting Agent checks a handful of landlords every minute, filters new listings against your criteria, lets an LLM judge the softer wishes ("older building, high ceilings"), and then applies with **your own text** through the landlord's own form, or sends you a push notification with a link when it can't.
+
+It is **not** a listing aggregator. It applies only to listings that match your criteria, at most a few per day, and it never works around captchas or logins.
+
+## Screenshots
+
+All screenshots show the built-in demo mode with invented example data.
+
+<p align="center"><img src="docs/screenshots/overview.png" alt="Overview: key figures, sources, upcoming viewings and charts" width="900"></p>
+
+| | |
+|---|---|
+| <img src="docs/screenshots/listings.png" alt="Listings with score, result and the landlord's answer" width="440"> | <img src="docs/screenshots/llm-assessment.png" alt="LLM assessment: weighted wishes, what the LLM sees, score limits" width="440"> |
+| **Listings**: every assessed home with score, result and the landlord's answer; details show each step. | **LLM assessment**: weighted wishes, which facts the LLM may see, and the scores for applying and for a push. |
+| <img src="docs/screenshots/templates.png" alt="Several application texts with rules" width="440"> | <img src="docs/screenshots/websites.png" alt="Suggested websites per country" width="440"> |
+| **Your texts**: several templates, picked by website, postcode or rooms. The LLM never writes them. | **Websites**: suggestions per country, or add any site from its address. |
+| <img src="docs/screenshots/overview-dark.png" alt="Dark mode" width="440"> | <img src="docs/screenshots/phone.png" alt="On a phone" width="200"> |
+| Dark mode, and Danish or English (DA/EN). | Works on a phone. |
+
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
+  <img alt="Architecture: landlord websites are polled by a Cloudflare Worker, which starts one GitHub Actions run per new listing: hard filters, LLM score, prepare, claim in D1, submit, notify." src="docs/architecture-light.svg">
+</picture>
+
+1. **Detection** (`worker/`): a Cloudflare Worker polls each site you follow on a cron trigger, extracts listings with a declarative adapter (YAML/JSON), and compares them with the IDs it has already seen (KV). The first run for a source only records what is there.
+2. **Trigger**: each new open listing starts the `apply` workflow in GitHub Actions.
+3. **Hard filters** (`agent/filters.py`): area, size, rooms, total rent incl. utilities. No LLM involved; a failing rule ends the run.
+4. **LLM score** (`agent/scoring.py`): the listing is scored 0–100 against your soft wishes, each with a weight (must / important / nice / avoid). You choose which listing facts the LLM sees (description, address and floor, rent per m², year built, …), never your personal details. The LLM only returns a score, a short reason and red flags; its output never goes into a form field. At or above your send score it applies; between your push score and the send score you get a push and apply yourself.
+5. **Submit** (`agent/submit/`): the landlord's form is read live and filled from your profile and your message text (one of your templates, picked by rules such as website, postcode or rooms). Before sending, the agent *claims* the listing in D1, which atomically enforces no duplicates, a daily limit, the kill switch, and (for viewings) no double-booked times.
+6. **Notify**: a push for every match, submission, skip with reason, error or captcha. Pushes contain listing facts, score and a summary of the request, never your application text or personal details (ntfy keeps messages for 12 hours).
+
+## Choosing the sites you follow
+
+A new installation follows **no sites** until you choose them. In the dashboard (*Websites*):
+
+- **Choose from suggestions**: pick your country and add ready, tested adapters with one click. They live in `config/catalog/<country>/`. Denmark has the most; Sweden (Wallenstam), Finland (SATO) and Germany (degewo, Berlin) have one push-only site each so far (see `notes/countries.md` for what was checked and why most foreign sites are push only):
+
+  | Suggested site (Denmark) | Listings | Applying |
+  |---|---|---|
+  | CEJ (boligio) | hidden JSON endpoint | automatic: contact form (`boligio_contact`) |
+  | Kereby (Jorato) | HTML cards | automatic: books a viewing (`jorato_booking`) |
+  | Heimstaden | HTML cards (every 5 min) | automatic: Contact Form 7 (`cf7_form`) |
+  | Capital Bolig | HTML cards | push only: no form on the site |
+  | City Apartment | HTML cards | push only: the form has reCAPTCHA |
+
+- **Add any site from its address**: paste the page that lists homes. A GitHub Actions run finds the listing cards, lets the LLM propose how each field is read, tests the proposal against the live page (and retries once with the results), reads one listing page for rent and utilities, and maps the application form (or falls back to push only on a captcha or no form). The proposal opens in a field-based editor with the test results; it is only used once you save it.
+- **Write an adapter by hand**, in the same fields or as YAML (see *Adding a site* below).
+
+Without the dashboard, copy adapters into `config/sources/` (see `config/sources/README.md`).
+
+An added site is fetched from the next minute, but nothing is sent until you turn on "Send for real" for that site and turn off dry run. Suggestions for more sites and countries are welcome: add `config/catalog/<code>/` with adapters you have checked (robots.txt, terms, no captcha or login) and list the country in `config/catalog/countries.yaml`.
+
+## Safety nets
+
+- **Dry-run by default.** A real submission needs all of: `limits.dry_run: false`, the source in `limits.live_sources`, and the workflow started with `dry_run=false` (the Worker does that; manual runs default to `true`). `FORCE_DRY_RUN=true` on the Worker keeps every automatic run dry.
+- **Dedup** and a **daily limit** enforced atomically in D1, so two concurrent runs can never both apply.
+- **Kill switch**: the toggle in the dashboard, or `ENABLED=false` in KV.
+- **Burst guard**: if a source suddenly shows many "new" listings (usually a changed page), nothing is sent and you get a push.
+- **Stops instead of guessing**: captcha, a changed form, an unknown screening question or missing profile data stop the run with a push and a link. The listing page is read and checked for a captcha right before every submission.
+- **Only complete setups can send**: "Send for real" is offered only for sources whose submit setup is complete (e.g. a form selector and at least one field), and the dashboard refuses to save an incomplete one. A broken adapter ends in a push, never a silent crash.
+- **Your text, never the LLM's**: the message comes from your templates with a few placeholders; the LLM never writes, edits or picks it.
+- **Demo and test cannot touch real data**: each mode has its own database (see the dashboard section).
+- **Polite fetching**: one request per source per poll, a descriptive User-Agent, heavy pages polled every 5 minutes. Each source's robots.txt was checked when its adapter was written (see `notes/`); check it again when you add a site.
+
+## Cost
+
+Everything runs on free tiers. The only possible paid part is the LLM, and Gemini's free tier is the default.
+
+| Service | Used for | Free tier notes |
+|---|---|---|
+| Cloudflare Workers + KV + D1 | detection, state, dashboard | 10 ms CPU per run; KV 1,000 writes/day; D1 5 GB |
+| GitHub Actions | filters, scoring, submitting | unlimited for public repos, 2,000 min/month for private |
+| Gemini API | scoring | free tier; Claude is supported via `LLM_PROVIDER=claude` |
+| ntfy.sh | push notifications | free, no account needed |
+
+## Setup
+
+You need a GitHub account, a Cloudflare account, Node 20+ and Python 3.12+.
+
+### 1. Get the code
+
+Fork or clone this repository into your own (private is fine).
+
+```bash
+git clone https://github.com/<you>/letting-agent && cd letting-agent
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+(cd worker && npm ci)
+```
+
+### 2. Push notifications (ntfy)
+
+Install the ntfy app and subscribe to a long random topic, e.g. `bolig-` followed by 20 random characters. Anyone who knows the topic can read it, so treat it like a password.
+
+### 3. LLM key
+
+Create a free Gemini API key at <https://aistudio.google.com/apikey>.
+
+### 4. Your profile and message
+
+```bash
+cp config/profile.example.yaml config/profile.yaml   # criteria, applicant details, rules
+cp config/message.example.md  config/message.md       # your application text
+```
+
+Both files are git-ignored. Placeholders in the message: `{adresse}`, `{udlejer}`, `{område}`, `{indflytning}`. Kereby allows 500 characters, so you may want a second, shorter text: put it in `config/messages/kort.md` and add a rule to the profile (`message_rules: [{template: kort, sources: [kereby]}]`). The same can be done later under *Text* in the dashboard.
+
+### 5. GitHub secrets
+
+```bash
+gh secret set GEMINI_API_KEY
+gh secret set NTFY_TOPIC
+gh secret set PROFILE_YAML < config/profile.yaml
+gh secret set MESSAGE_MD < config/message.md
+```
+
+### 6. Cloudflare
+
+```bash
+cd worker
+npx wrangler login
+npx wrangler kv namespace create STATE        # paste the id into wrangler.jsonc
+npx wrangler d1 create bolig-agent            # paste the id into wrangler.jsonc
+npx wrangler d1 create bolig-agent-demo       # demo mode (optional): paste as DEMO_DB
+npx wrangler d1 create bolig-agent-test       # test mode (optional): paste as TEST_DB
+for db in bolig-agent bolig-agent-demo bolig-agent-test; do npx wrangler d1 migrations apply $db --remote; done
+npx wrangler secret put GITHUB_REPO           # you/letting-agent
+npx wrangler secret put GITHUB_TOKEN          # fine-grained token: this repo only, Actions read & write
+npx wrangler secret put NTFY_TOPIC
+npx wrangler secret put AGENT_TOKEN           # a long random string, shared with Actions
+npx wrangler deploy
+cd ..
+gh secret set AGENT_TOKEN                     # the same random string
+gh secret set WORKER_URL                      # https://bolig-agent.<your-subdomain>.workers.dev
+```
+
+New cron triggers can take up to 15 minutes to start. The first run per source only records the current listings.
+
+### 7. Dashboard (optional)
+
+```bash
+cd worker && npx wrangler secret put DASHBOARD_PASSWORD
+```
+
+Then open your Worker's URL. Without a password the dashboard routes return 404 and everything runs with push notifications only.
+
+From the dashboard you can see what was found, scored, applied to and skipped (with charts), record landlords' answers, and edit your criteria, applicant details, message and sources. The dashboard is in Danish or English (DA/EN switch in the header; the default follows the browser). Under *Text* you can keep several application texts (e.g. a short one for a landlord with a character limit); a rule per text (websites, postcodes, rooms) decides which one a listing gets, and the first text is the default. Under *LLM assessment* you list your soft wishes with a weight (must / important / nice / avoid), choose which listing facts the LLM sees (never your personal details), and set the score from which it applies and from which you still get a push. Settings are stored in D1 with versions and rollback, and the agent uses them from the next run.
+
+The header has a **Live / Demo / Test** switch. Each mode has its own D1 database and KV prefix, chosen by the Worker from the `X-Bolig-Mode` header, so demo and test cannot read or change real data:
+
+- **Demo** shows synthetic example data made by the real agent: `gh workflow run demo.yml` (or "Make new demo data" in the banner) runs about 150 invented listings through `agent.run.process` with fake landlord pages, rule-based scoring, no LLM and no push. `/demo` is a public, read-only copy that needs no login.
+- **Test** adds a *System check* tab: Worker checks (D1, KV, each source read-only, GitHub, the agent API, optionally a `[TEST]` push) and an end-to-end run through `apply.yml` against the Worker's own sandbox pages (`/sandbox/<run>/…`), with **mock** (rule-based score, push only logged) or **real integrations** (one LLM call and a `[TEST]` push). The agent refuses any URL outside the sandbox and uses only the test database's synthetic profile.
+
+### 8. Test, then go live
+
+```bash
+gh workflow run apply.yml -f listing="$(cat tests/fixtures/listings/kereby_28738.json)"
+```
+
+Watch a few real dry-run matches arrive. When the prepared requests look right, turn off "Dry run for all" and enable "Send for real" for one source in the dashboard.
+
+## Adding a site
+
+Each source is one YAML file (or a JSON entry saved from the dashboard); see `config/catalog/dk/` for real examples:
+
+```yaml
+name: example
+landlord: Example Udlejning
+discover:                       # read by the Worker
+  type: html                    # html | json
+  url: https://example.dk/ledige-boliger/
+  item_selector: article.listing
+  fields:
+    id: {attr: data-id}
+    url: {selector: a, attr: href}
+    address: {selector: .address, text: true}
+    rent: {text: true, regex: "([\\d.]+) kr"}
+detail:                         # read by the agent from the listing page
+  type: text_regex
+  fields:
+    description: {regex: "Beskrivelse (.*?) Kontakt"}
+    utilities: {sum_regex: ["Aconto \\w+ ([\\d.,]+)"]}
+submit:
+  mode: http                    # http | manual | llm
+  flow: form_post               # boligio_contact | jorato_booking | cf7_form | form_post
+  form_selector: form#apply
+  fields:
+    name: "{applicant.name}"
+    email: "{applicant.email}"
+    message: "{message}"
+```
+
+The same proposal from the command line (read-only, nothing is sent):
+
+```bash
+python -m agent.suggest --url https://example.dk/ledige-boliger
+```
+
+To get only a field mapping for an unknown form (the LLM only chooses from a fixed list of sources and never writes values):
+
+```bash
+python -m agent.submit.fallback_agent https://example.dk/bolig/123
+```
+
+## Development
+
+```bash
+.venv/bin/python -m pytest              # agent
+(cd worker && npm test)                 # Worker, in the Workers runtime
+(cd worker && npx wrangler dev)         # local Worker; put DASHBOARD_PASSWORD/AGENT_TOKEN in worker/.dev.vars
+python tools/capture_cej_form.py <url>  # print a form's request with Playwright, every POST blocked
+```
+
+Tests run against saved pages in `tests/fixtures/`, never against live sites. Fixtures have staff names, e-mails, phone numbers, nonces and third-party API keys removed.
+
+```
+config/            profile and message examples; sources/ (yours, empty) and catalog/ (suggestions per country)
+worker/            Cloudflare Worker: polling, API, modes, test sandbox, dashboard (public/, DA/EN in i18n.js)
+agent/             Python: filters, scoring, message templates, detail pages, submit flows, LLM fallback,
+                   adapter suggestions (suggest.py), demo data (demo.py)
+.github/workflows/ apply (per listing), suggest (add a site), demo (demo data) and test (CI)
+tests/             pytest suite and fixtures
+tools/             architecture diagram, CEJ form capture
+docs/              logo and architecture diagrams
+notes/             research notes per source, and operations
+```
+
+## Support
+
+Letting Agent is free. If it helped you find a home, you can buy the author a coffee: <https://buymeacoffee.com/lejeboligagent>
+
+<a href="https://buymeacoffee.com/lejeboligagent"><img src="docs/buy-me-a-coffee-qr.png" alt="QR code for buymeacoffee.com/lejeboligagent" width="160" height="160"></a>
+
+## Contributing
+
+Suggestions for more sites and countries are the most useful contribution: add an adapter under `config/catalog/<country>/` (see `notes/countries.md` for what to check first), run the tests, and open a pull request. Screenshots are made with `python tools/screenshots.py` against a local demo.
+
+## Responsible use
+
+Use this for your own housing search. Read each landlord's terms, keep the daily limit low, and apply only to homes you would actually take. Your details are sent to landlords exactly as written in your profile, and viewings booked by the agent are real appointments.
+
+Personal data lives in GitHub secrets, Cloudflare secrets and your own D1 database, never in the repository.

@@ -1,0 +1,45 @@
+# Wallenstam (Gothenburg, Stockholm, Uppsala). See notes/countries.md.
+# Homes are let through Wallenstam's housing queue: applying needs a login to
+# "Mina sidor", so the agent only notifies.
+name: wallenstam
+landlord: Wallenstam
+enabled: true
+
+discover:
+  type: html
+  url: https://www.wallenstam.se/sv/bostader/lediga-bostader/
+  item_selector: div.object-link-container
+  fields:
+    id: {attr: id}
+    url: {selector: a.object-link, attr: href}
+    title: {selector: h2.object-box-headline, text: true}
+    address: {selector: h2.object-box-headline, text: true}
+    city: {selector: p.object-box-label, text: true, regex: "^\\s*([^,]+)"}
+    available_from: {selector: p.object-box__move-in, text: true, regex: "(\\d{4}-\\d{2}-\\d{2})"}
+    rooms: {selector: ul.object-box-attributes, text: true, regex: "(\\d+)\\s*rok"}
+    m2: {selector: ul.object-box-attributes, text: true, regex: "(\\d+)\\s*m²"}
+    rent: {selector: p.object-box-price, text: true, regex: "([\\d ]+)\\s*kr"}
+    # New-build projects for sale share the list; only rentals link to /lediga-bostader/.
+    status: {selector: a.object-link, attr: href, regex: "/(lediga-bostader)/"}
+  open_when: {status: lediga-bostader}
+
+detail:
+  type: text_regex
+  url: "{url}"
+  container: main
+  fields:
+    description: {regex: "\\d+ m² (.{100,3000}?) (?:Hyran i annonsen|Information kring|$)"}
+
+submit:
+  mode: manual
+  reason: "Wallenstam lets homes through its housing queue: apply while logged in to Mina sidor."
+
+# Shown in the dashboard's suggestions ("Choose from suggestions"); not used by the agent.
+catalog:
+  country: se
+  website: https://www.wallenstam.se
+  area: {en: "Gothenburg, Stockholm, Uppsala", da: "Göteborg, Stockholm, Uppsala"}
+  description:
+    en: "Push only: homes are let through Wallenstam's housing queue, so you apply logged in to Mina sidor."
+    da: "Kun push: boligerne udlejes via Wallenstams boligkø, så du søger selv logget ind på Mina sidor."
+  checked: "2026-11-21"     # robots.txt and how to apply were checked on this date (see notes/countries.md)

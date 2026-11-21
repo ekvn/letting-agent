@@ -1,0 +1,337 @@
+import { LANDLORD_STATUSES, setLandlordStatus, upcomingViewings } from "./api";
+import { DEMO_SUGGEST_DELAY_MS, demoSuggestion, demoTest, isDemoUrl } from "./demo";
+import { dispatchWorkflow } from "./github";
+import { envFor, modeFrom, type Mode } from "./mode";
+import { ensureTestProfile, runChecks, startTestRun, testRunStatus } from "./sandbox";
+import { testSource } from "./sourcetest";
+import { clearCookie, isLoggedIn, login } from "./auth";
+import {
+  getSetting,
+  historyVersion,
+  isSettingKey,
+  loadSources,
+  putSetting,
+  settingHistory,
+  SETTING_KEYS,
+  VALIDATORS,
+  validateSources,
+} from "./settings";
+import { CATALOG, CRONS, SOURCES } from "./sources.generated";
+import { DEFAULT_CRON } from "./adapters";
+import type { SourceState } from "./state";
+import type { Env, SourceConfig } from "./types";
+
+
+function json(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers },
+  });
+}
+
+const OUTCOME_BUCKET = `CASE kind
+  WHEN 'submitted' THEN 'submitted'
+  WHEN 'dry_run' THEN 'dry_run'
+  WHEN 'match' THEN 'manual'
+  WHEN 'error' THEN 'errors'
+  WHEN 'submit_failed' THEN 'errors'
+  ELSE 'skipped' END`;
+
+export async function overview(env: Env, mode: Mode = "live") {
+  const sources = await loadSources(env);
+  const profile = (await getSetting<{ limits?: { live_sources?: string[] } }>(env, "profile"))?.value;
+  const live = new Set(profile?.limits?.live_sources ?? []);
+
+  const [weekly, totals, rejectedWeekly, scores, timing, bySource, listings, events] = await Promise.all([
+    env.DB.prepare(
+      `SELECT strftime('%Y-%W', at) AS week, ${OUTCOME_BUCKET} AS bucket, COUNT(*) AS n
+       FROM events WHERE at >= date('now', '-84 days') GROUP BY week, bucket ORDER BY week`,
+    ).all<{ week: string; bucket: string; n: number }>(),
+    env.DB.prepare(
+      `SELECT ${OUTCOME_BUCKET.replace(/kind/g, "outcome")} AS bucket, COUNT(*) AS n FROM listings GROUP BY bucket`,
+    ).all<{ bucket: string; n: number }>(),
+    env.DB.prepare(
+      `SELECT strftime('%Y-%W', landlord_status_at) AS week, COUNT(*) AS n FROM listings
+       WHERE landlord_status = 'rejected' AND landlord_status_at >= date('now', '-84 days') GROUP BY week`,
+    ).all<{ week: string; n: number }>(),
+    env.DB.prepare(
+      "SELECT MIN(score / 10, 9) AS bin, COUNT(*) AS n FROM listings WHERE score IS NOT NULL GROUP BY bin",
+    ).all<{ bin: number; n: number }>(),
+    env.DB.prepare(
+      `SELECT at, kind, json_extract(data, '$.seconds') AS seconds FROM events
+       WHERE kind IN ('submitted', 'dry_run', 'match') AND json_extract(data, '$.seconds') IS NOT NULL
+       ORDER BY at DESC LIMIT 200`,
+    ).all<{ at: string; kind: string; seconds: number }>(),
+    env.DB.prepare(
+      `SELECT source, ${OUTCOME_BUCKET.replace(/kind/g, "outcome")} AS bucket, COUNT(*) AS n
+       FROM listings GROUP BY source, bucket`,
+    ).all<{ source: string; bucket: string; n: number }>(),
+    env.DB.prepare(
+      `SELECT source, id, url, title, address, zip, city, rent, total_rent, m2, rooms, detected_at, outcome,
+              score, reason, submitted_at, landlord_status, landlord_status_at, updated_at
+       FROM listings ORDER BY updated_at DESC LIMIT 300`,
+    ).all(),
+    env.DB.prepare(
+      `SELECT e.at, e.source, e.listing_id, e.kind, l.title, l.url FROM events e
+       LEFT JOIN listings l ON l.source = e.source AND l.id = e.listing_id ORDER BY e.seq DESC LIMIT 60`,
+    ).all(),
+  ]);
+
+  const active = await Promise.all(
+    sources.map(async (s) => {
+      const state = await env.STATE.get<SourceState>(`state:${s.name}`, "json");
+      const entries = Object.values(state ?? {});
+      const failures = Number((await env.STATE.get(`fail:${s.name}`)) ?? "0");
+      return {
+        source: s.name,
+        landlord: s.landlord,
+        enabled: s.enabled,
+        url: s.discover.url,
+        cron: s.discover.cron ?? DEFAULT_CRON,
+        mode: (s.submit as { mode?: string } | undefined)?.mode ?? "manual",
+        live: live.has(s.name),
+        known: entries.length,
+        open: entries.filter((e) => e[0] === 1).length,
+        failures,
+      };
+    }),
+  );
+
+  const t: Record<string, number> = {};
+  for (const r of totals.results) t[r.bucket] = r.n;
+  const statusCounts = await env.DB.prepare(
+    "SELECT landlord_status AS s, COUNT(*) AS n FROM listings WHERE landlord_status IS NOT NULL GROUP BY s",
+  ).all<{ s: string; n: number }>();
+  for (const r of statusCounts.results) t[`status_${r.s}`] = r.n;
+
+  return {
+    mode,
+    enabled: (await env.STATE.get("ENABLED")) !== "false",
+    totals: t,
+    active,
+    weekly: weekly.results,
+    rejected_weekly: rejectedWeekly.results,
+    scores: scores.results,
+    timing: timing.results,
+    by_source: bySource.results,
+    listings: listings.results,
+    events: events.results,
+    viewings: await upcomingViewings(env, new Date()),
+  };
+}
+
+interface UiContext {
+  mode: Mode;
+  /** The public /demo: GET only. */
+  readonly: boolean;
+  /** The live Env: only for GitHub dispatches and the read-only source checks. */
+  liveEnv: Env;
+}
+
+async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx: UiContext): Promise<Response> {
+  if (ctx.readonly && request.method !== "GET") return json({ error: "den offentlige demo kan kun vises, ikke ændres" }, 403);
+  if (request.method !== "GET" && request.headers.get("X-Bolig-Agent") !== "1") {
+    return json({ error: "missing X-Bolig-Agent header" }, 403);
+  }
+  const path = url.pathname.replace(/^(\/demo)?\/ui\/api/, "");
+  const { mode } = ctx;
+
+  if (path === "/overview" && request.method === "GET") return json({ ...(await overview(env, mode)), readonly: ctx.readonly });
+
+  if (path === "/settings" && request.method === "GET") {
+    const out: Record<string, unknown> = { crons: CRONS, default_sources: SOURCES, catalog: CATALOG };
+    for (const key of SETTING_KEYS) out[key] = await getSetting(env, key);
+    return json(out);
+  }
+
+  const settingMatch = path.match(/^\/settings\/([a-z]+)(\/history|\/rollback)?$/);
+  if (settingMatch && isSettingKey(settingMatch[1])) {
+    const key = settingMatch[1];
+    if (!settingMatch[2] && request.method === "PUT") {
+      const body = (await request.json()) as { value: unknown };
+      const errors = VALIDATORS[key](body.value);
+      if (errors.length) return json({ ok: false, errors }, 422);
+      const version = await putSetting(env, key, body.value, mode === "live" ? "dashboard" : `dashboard (${mode})`, now);
+      return json({ ok: true, version });
+    }
+    if (settingMatch[2] === "/history" && request.method === "GET") return json(await settingHistory(env, key));
+    if (settingMatch[2] === "/rollback" && request.method === "POST") {
+      const { version } = (await request.json()) as { version: number };
+      const value = await historyVersion(env, key, Number(version));
+      if (value === null) return json({ ok: false, errors: ["versionen findes ikke"] }, 404);
+      const errors = VALIDATORS[key](value);
+      if (errors.length) return json({ ok: false, errors }, 422);
+      return json({ ok: true, version: await putSetting(env, key, value, `rollback to v${version}`, now) });
+    }
+  }
+
+  if (path === "/listing" && request.method === "GET") {
+    const source = url.searchParams.get("source"), id = url.searchParams.get("id");
+    if (!source || !id) return json({ error: "source and id required" }, 400);
+    const events = await env.DB.prepare(
+      "SELECT at, kind, data FROM events WHERE source = ?1 AND listing_id = ?2 ORDER BY seq",
+    )
+      .bind(source, id)
+      .all<{ at: string; kind: string; data: string | null }>();
+    return json(events.results.map((e) => ({ ...e, data: e.data ? JSON.parse(e.data) : null })));
+  }
+
+  if (path === "/listings/status" && request.method === "POST") {
+    const b = (await request.json()) as { source?: string; id?: string; status?: string | null };
+    if (!b.source || !b.id || (b.status !== null && !LANDLORD_STATUSES.includes(String(b.status)))) {
+      return json({ error: `status skal være en af ${LANDLORD_STATUSES.join(", ")} eller null` }, 400);
+    }
+    return json({ ok: await setLandlordStatus(env, b.source, b.id, b.status ?? null, now) });
+  }
+
+  if (path === "/switch" && request.method === "POST") {
+    const { enabled } = (await request.json()) as { enabled: boolean };
+    if (enabled) await env.STATE.delete("ENABLED");
+    else await env.STATE.put("ENABLED", "false");
+    return json({ ok: true, enabled: !!enabled });
+  }
+
+  if (path === "/suggest" && request.method === "POST") {
+    const { url: target } = (await request.json()) as { url?: string };
+    let parsed: URL;
+    try {
+      parsed = new URL(String(target ?? "").trim());
+    } catch {
+      return json({ ok: false, errors: ["indsæt en hel adresse, fx https://udlejer.dk/ledige-boliger"] }, 400);
+    }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return json({ ok: false, errors: ["kun http(s)-adresser"] }, 400);
+    const id = crypto.randomUUID();
+    const at = now.toISOString();
+    if (mode === "demo") {
+      // Demo: a fixed example, shown after a short pretend run. No GitHub run, no LLM.
+      await env.DB.prepare(
+        "INSERT INTO suggestions (id, url, status, result, created_at, updated_at) VALUES (?1, ?2, 'done', ?3, ?4, ?4)",
+      ).bind(id, parsed.toString(), JSON.stringify(demoSuggestion(parsed.toString(), now)), at).run();
+      return json({ ok: true, id, demo: true });
+    }
+    await env.DB.prepare(
+      "INSERT INTO suggestions (id, url, status, created_at, updated_at) VALUES (?1, ?2, 'pending', ?3, ?3)",
+    ).bind(id, parsed.toString(), at).run();
+    const inputs: Record<string, string> = { job_id: id, url: parsed.toString() };
+    if (mode === "test") {
+      inputs.mode = "test";
+      await ensureTestProfile(env, now);
+    }
+    if (!(await dispatchWorkflow(ctx.liveEnv, "suggest.yml", inputs))) {
+      await env.DB.prepare("UPDATE suggestions SET status = 'error', error = ?2, updated_at = ?3 WHERE id = ?1")
+        .bind(id, "kunne ikke starte GitHub-kørslen (GITHUB_TOKEN/GITHUB_REPO)", at).run();
+    }
+    return json({ ok: true, id });
+  }
+
+  const suggestMatch = path.match(/^\/suggest\/([0-9a-f-]{36})$/);
+  if (suggestMatch && request.method === "GET") {
+    const row = await env.DB.prepare("SELECT id, url, status, result, error, created_at, updated_at FROM suggestions WHERE id = ?1")
+      .bind(suggestMatch[1])
+      .first<{ result: string | null } & Record<string, unknown>>();
+    if (!row) return json({ error: "not found" }, 404);
+    if (mode === "demo" && now.getTime() - Date.parse(String(row.created_at)) < DEMO_SUGGEST_DELAY_MS) {
+      return json({ ...row, status: "running", result: null });
+    }
+    return json({ ...row, result: row.result ? JSON.parse(row.result) : null });
+  }
+
+  if (path === "/test-source" && request.method === "POST") {
+    const { source } = (await request.json()) as { source: SourceConfig };
+    if (mode === "demo" && isDemoUrl(source?.discover?.url ?? "")) return json(demoTest(now));
+    try {
+      return json(await testSource(source));
+    } catch (e) {
+      return json({ ok: false, errors: [(e as Error).message] });
+    }
+  }
+
+  if (path === "/demo/reset" && request.method === "POST") {
+    if (mode !== "demo") return json({ error: "kun i demo" }, 403);
+    const ok = await dispatchWorkflow(ctx.liveEnv, "demo.yml", {});
+    return json(ok ? { ok } : { ok, errors: ["kunne ikke starte GitHub-kørslen demo (GITHUB_TOKEN/GITHUB_REPO)"] }, ok ? 200 : 502);
+  }
+
+  if (path.startsWith("/test/")) {
+    if (mode !== "test") return json({ error: "kun i testtilstand" }, 403);
+    if (path === "/test/checks" && request.method === "POST") {
+      const { real } = (await request.json()) as { real?: boolean };
+      return json(await runChecks(ctx.liveEnv, url.origin, !!real, now));
+    }
+    if (path === "/test/run" && request.method === "POST") {
+      const { mock } = (await request.json()) as { mock?: boolean };
+      const result = await startTestRun(env, url.origin, mock !== false, now);
+      return json(result.ok ? result : { ...result, error: "kunne ikke starte GitHub-kørslen (GITHUB_TOKEN/GITHUB_REPO)" }, result.ok ? 200 : 502);
+    }
+    if (path === "/test/runs" && request.method === "GET") {
+      const runs = await env.DB.prepare("SELECT id, mock, status, error, created_at FROM test_runs ORDER BY created_at DESC LIMIT 10").all();
+      return json(runs.results);
+    }
+    const runMatch = path.match(/^\/test\/run\/([0-9a-f-]{36})$/);
+    if (runMatch && request.method === "GET") {
+      const status = await testRunStatus(env, runMatch[1]);
+      return status ? json(status) : json({ error: "not found" }, 404);
+    }
+  }
+
+  return json({ error: "not found" }, 404);
+}
+
+/**
+ * Dashboard routes. The dashboard is on when DASHBOARD_PASSWORD is set (and not
+ * switched off with DASHBOARD_ENABLED="false"); otherwise this returns null and
+ * the caller answers 404, so a plain ntfy-only setup exposes nothing.
+ */
+export async function handleDashboard(request: Request, env: Env, now = new Date()): Promise<Response | null> {
+  if (env.DASHBOARD_ENABLED === "false" || !env.DASHBOARD_PASSWORD || !env.ASSETS) return null;
+  const url = new URL(request.url);
+
+  if (url.pathname === "/login") {
+    if (request.method === "POST") {
+      const result = await login(request, env, now);
+      if (result.ok) return new Response(null, { status: 303, headers: { Location: "/", "Set-Cookie": result.cookie } });
+      const reason = { 400: "empty", 401: "wrong", 429: "locked", 503: "unset" }[result.status];
+      return new Response(null, { status: 303, headers: { Location: `/login?e=${reason}` } });
+    }
+    // Asset routing maps /login to login.html (asking for /login.html would redirect back here).
+    return env.ASSETS.fetch(new Request(new URL("/login", url), { headers: request.headers }));
+  }
+  if (url.pathname === "/favicon.svg" || url.pathname === "/style.css" || url.pathname === "/app.js" || url.pathname === "/i18n.js" || url.pathname === "/buy-me-a-coffee.png") {
+    // public: needed by the login page and the public demo. no-store so a deploy shows at once.
+    return withPageHeaders(await env.ASSETS.fetch(request));
+  }
+  // Public, read-only demo: synthetic data from the demo database, no login.
+  if (url.pathname === "/demo" || url.pathname === "/demo/") {
+    return withPageHeaders(await env.ASSETS.fetch(new Request(new URL("/", url), { headers: request.headers })));
+  }
+  if (url.pathname.startsWith("/demo/ui/api/")) {
+    if (!env.DEMO_DB) return json({ error: "demo er ikke sat op" }, 404);
+    return handleUiApi(request, envFor(env, "demo"), url, now, { mode: "demo", readonly: true, liveEnv: env });
+  }
+  if (url.pathname === "/logout" && request.method === "POST") {
+    return new Response(null, { status: 303, headers: { Location: "/login", "Set-Cookie": clearCookie() } });
+  }
+
+  const loggedIn = await isLoggedIn(request, env, now);
+  if (url.pathname.startsWith("/ui/api/")) {
+    if (!loggedIn) return json({ error: "login required" }, 401);
+    const mode = modeFrom(request);
+    let modeEnv: Env;
+    try {
+      modeEnv = envFor(env, mode);
+    } catch (e) {
+      return json({ error: (e as Error).message }, 503);
+    }
+    return handleUiApi(request, modeEnv, url, now, { mode, readonly: false, liveEnv: env });
+  }
+  if (!loggedIn) return new Response(null, { status: 303, headers: { Location: "/login" } });
+  return withPageHeaders(await env.ASSETS.fetch(request));
+}
+
+function withPageHeaders(res: Response): Response {
+  const headers = new Headers(res.headers);
+  headers.set("Cache-Control", "no-store");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Referrer-Policy", "no-referrer");
+  return new Response(res.body, { status: res.status, headers });
+}

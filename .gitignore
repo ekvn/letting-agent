@@ -1,0 +1,31 @@
+# Secrets and personal data: only *.example files are committed
+.env
+.env.*
+!.env.example
+config/profile.yaml
+config/message*.md
+!config/message*.example.md
+config/messages/*.md
+!config/messages/*.example.md
+config/sources/*.yaml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Node / Worker
+node_modules/
+.wrangler/
+.dev.vars
+
+# OS / editor
+.DS_Store
+
+# Worker build output
+worker/src/sources.generated.ts
+
+# Local preview config
+.claude/launch.json

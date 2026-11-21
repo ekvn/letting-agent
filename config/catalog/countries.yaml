@@ -1,0 +1,25 @@
+# Countries with suggested sources. Each country has a folder with one adapter per
+# site (same format as config/sources/*.yaml, plus a `catalog:` block).
+# To add a country: create config/catalog/<code>/, add adapters that you have checked
+# (robots.txt, terms, no captcha or login on the pages the agent reads), and list it here.
+dk:
+  name: {en: Denmark, da: Danmark}
+  note:
+    en: "Postcodes are 4 digits (e.g. 2100). Sites checked in November 2026."
+    da: "Postnumre har 4 cifre (fx 2100). Siderne er tjekket i november 2026."
+
+se:
+  name: {en: Sweden, da: Sverige}
+  note:
+    en: "Most landlords let through a housing queue with a login, so suggestions are push only. Postcodes have 5 digits; filter by area names. Checked November 2026."
+    da: "De fleste udlejere udlejer via en boligkø med login, så forslagene er kun push. Postnumre har 5 cifre; filtrér på områdenavne. Tjekket november 2026."
+fi:
+  name: {en: Finland, da: Finland}
+  note:
+    en: "Applying usually needs Finnish bank ID, so suggestions are push only. Filter by city names. Checked November 2026."
+    da: "Ansøgning kræver som regel finsk bank-ID, så forslagene er kun push. Filtrér på bynavne. Tjekket november 2026."
+de:
+  name: {en: Germany, da: Tyskland}
+  note:
+    en: "Berlin. Inquiry forms often have a captcha, so suggestions are push only. Postcodes have 5 digits; filter by district names. Checked November 2026."
+    da: "Berlin. Forespørgselsformularer har ofte captcha, så forslagene er kun push. Postnumre har 5 cifre; filtrér på bydelsnavne. Tjekket november 2026."

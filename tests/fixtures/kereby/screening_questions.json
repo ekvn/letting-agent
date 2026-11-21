@@ -1,0 +1,32 @@
+{
+  "questions": [
+    {
+      "id": "3MMgbLiP8Vhy9BFoIupmYgxNmqc",
+      "caseId": "a54cc26c-fce9-47aa-8b23-3a2aa7445f94",
+      "questionId": "rki_not_present",
+      "parameter": "",
+      "createdAt": "2026-11-20T09:12:00.766545Z",
+      "updatedAt": "2026-11-20T09:12:00.766545Z",
+      "question": {
+        "id": "rki_not_present",
+        "questionTemplateEnglish": "I confirm that I am not registered with RKI (the Danish credit register).",
+        "questionTemplateDanish": "Jeg bekræfter, at jeg ikke er registreret i RKI.",
+        "parameterRequired": false
+      }
+    },
+    {
+      "id": "3MMgbzhgaXAQa2mgAlQTZzoOsfQ",
+      "caseId": "a54cc26c-fce9-47aa-8b23-3a2aa7445f94",
+      "questionId": "tenancy_takeover_by_date",
+      "parameter": "15/12/2026",
+      "createdAt": "2026-11-20T09:12:05.316319Z",
+      "updatedAt": "2026-11-20T09:12:05.316319Z",
+      "question": {
+        "id": "tenancy_takeover_by_date",
+        "questionTemplateEnglish": "I confirm that I can move into the property on {Parameter}.",
+        "questionTemplateDanish": "Jeg bekræfter, at jeg kan overtage lejemålet den {Parameter}.",
+        "parameterRequired": true
+      }
+    }
+  ]
+}

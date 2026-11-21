@@ -1,0 +1,278 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1640 1130" width="1640" height="1130" role="img" aria-labelledby="title desc"><title id="title">Letting Agent architecture</title><desc id="desc">The landlord websites you follow are polled by a Cloudflare Worker, which starts a GitHub Actions run per new listing: hard filters, LLM score, prepare, claim in D1, submit, notify.</desc><style>
+  text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+</style><defs>
+  <filter id="shadow" x="-10%" y="-10%" width="120%" height="140%">
+    <feDropShadow dx="0" dy="1.5" stdDeviation="2.2" flood-color="#0f172a" flood-opacity="0.07"/>
+  </filter>
+<marker id="arrow-059669" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#059669"/></marker><marker id="arrow-4f46e5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#4f46e5"/></marker><marker id="arrow-64748b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#64748b"/></marker><marker id="arrow-ea6c0a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#ea6c0a"/></marker></defs><rect width="1640" height="1130" fill="#ffffff"/>
+<g transform="translate(40,26) scale(0.42)">
+  
+  <defs>
+    <linearGradient id="logo-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3a6cf0"/>
+      <stop offset="1" stop-color="#1f47b8"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#logo-bg)"/>
+  <!-- house -->
+  <path d="M26 66 L58 38 L90 66" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M36 60 V96 a4 4 0 0 0 4 4 H76 a4 4 0 0 0 4 -4 V60" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="51" y="74" width="14" height="26" rx="3" fill="#fff"/>
+  <!-- signal: the agent spotted something new -->
+  <path d="M92 30 a14 14 0 0 1 14 14" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".85"/>
+  <path d="M92 16 a28 28 0 0 1 28 28" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".55"/>
+  <circle cx="92" cy="44" r="9" fill="#4cc38a" stroke="#fff" stroke-width="4"/>
+</g>
+<text x="104" y="58" font-size="26" font-weight="800" fill="#0f172a" text-anchor="start">Letting Agent · architecture</text>
+<text x="104" y="84" font-size="14" font-weight="400" fill="#475569" text-anchor="start">From a new listing on a landlord's site to an application through their own form, in about 1–3 minutes.</text>
+<rect x="30" y="110" width="260" height="820" rx="20" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<rect x="50" y="128" width="28" height="4" rx="2" fill="#475569"/>
+<text x="50" y="154" font-size="17" font-weight="800" fill="#475569" text-anchor="start">Sites you follow</text>
+<text x="50" y="173" font-size="12" font-weight="400" fill="#475569" text-anchor="start">chosen by you · polled, read-only</text>
+<rect x="310" y="110" width="470" height="820" rx="20" fill="#fff7ed" stroke="#fed7aa" stroke-width="1"/>
+<rect x="330" y="128" width="28" height="4" rx="2" fill="#ea6c0a"/>
+<text x="330" y="154" font-size="17" font-weight="800" fill="#ea6c0a" text-anchor="start">Cloudflare</text>
+<text x="330" y="173" font-size="12" font-weight="400" fill="#475569" text-anchor="start">Worker · KV · D1 — free tier</text>
+<rect x="800" y="110" width="480" height="820" rx="20" fill="#eef2ff" stroke="#c7d2fe" stroke-width="1"/>
+<rect x="820" y="128" width="28" height="4" rx="2" fill="#4f46e5"/>
+<text x="820" y="154" font-size="17" font-weight="800" fill="#4f46e5" text-anchor="start">GitHub Actions</text>
+<text x="820" y="173" font-size="12" font-weight="400" fill="#475569" text-anchor="start">apply.yml — one run per new listing</text>
+<rect x="1300" y="110" width="310" height="820" rx="20" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1"/>
+<rect x="1320" y="128" width="28" height="4" rx="2" fill="#059669"/>
+<text x="1320" y="154" font-size="17" font-weight="800" fill="#059669" text-anchor="start">Outside services &amp; you</text>
+<text x="1320" y="173" font-size="12" font-weight="400" fill="#475569" text-anchor="start">LLM, landlords, phone, browser</text>
+<rect x="50" y="190" width="220" height="108" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="50" y="202" width="3" height="84" rx="1.5" fill="#475569"/>
+<g transform="translate(66,204)"><g fill="none" stroke="#475569" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></g></g>
+<text x="96" y="219" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">JSON endpoint</text>
+<text x="68" y="244" font-size="12" font-weight="400" fill="#475569" text-anchor="start">listings behind the page</text>
+<text x="68" y="263" font-size="12" font-weight="400" fill="#475569" text-anchor="start">polled every minute</text>
+<rect x="68" y="272" width="75" height="20" rx="10.0" fill="#dcfce7"/>
+<text x="105.5" y="287" font-size="10" font-weight="600" fill="#15803d" text-anchor="middle">auto apply</text>
+<rect x="50" y="310" width="220" height="108" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="50" y="322" width="3" height="84" rx="1.5" fill="#475569"/>
+<g transform="translate(66,324)"><g fill="none" stroke="#475569" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></g></g>
+<text x="96" y="339" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">HTML listing cards</text>
+<text x="68" y="364" font-size="12" font-weight="400" fill="#475569" text-anchor="start">read with CSS selectors</text>
+<text x="68" y="383" font-size="12" font-weight="400" fill="#475569" text-anchor="start">heavy pages every 5 min</text>
+<rect x="68" y="392" width="75" height="20" rx="10.0" fill="#dcfce7"/>
+<text x="105.5" y="407" font-size="10" font-weight="600" fill="#15803d" text-anchor="middle">auto apply</text>
+<rect x="50" y="430" width="220" height="108" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="50" y="442" width="3" height="84" rx="1.5" fill="#475569"/>
+<g transform="translate(66,444)"><g fill="none" stroke="#475569" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></g></g>
+<text x="96" y="459" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">Booking system</text>
+<text x="68" y="484" font-size="12" font-weight="400" fill="#475569" text-anchor="start">e.g. Jorato</text>
+<text x="68" y="503" font-size="12" font-weight="400" fill="#475569" text-anchor="start">books a free viewing slot</text>
+<rect x="68" y="512" width="75" height="20" rx="10.0" fill="#dcfce7"/>
+<text x="105.5" y="527" font-size="10" font-weight="600" fill="#15803d" text-anchor="middle">auto apply</text>
+<rect x="50" y="550" width="220" height="108" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="50" y="562" width="3" height="84" rx="1.5" fill="#475569"/>
+<g transform="translate(66,564)"><g fill="none" stroke="#475569" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></g></g>
+<text x="96" y="579" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">No form on the site</text>
+<text x="68" y="604" font-size="12" font-weight="400" fill="#475569" text-anchor="start">e-mail or phone only</text>
+<text x="68" y="623" font-size="12" font-weight="400" fill="#475569" text-anchor="start">you apply from the push</text>
+<rect x="68" y="632" width="70" height="20" rx="10.0" fill="#fef3c7"/>
+<text x="103.0" y="647" font-size="10" font-weight="600" fill="#b45309" text-anchor="middle">push only</text>
+<rect x="50" y="670" width="220" height="108" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="50" y="682" width="3" height="84" rx="1.5" fill="#475569"/>
+<g transform="translate(66,684)"><g fill="none" stroke="#475569" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></g></g>
+<text x="96" y="699" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">Captcha on the form</text>
+<text x="68" y="724" font-size="12" font-weight="400" fill="#475569" text-anchor="start">never worked around</text>
+<text x="68" y="743" font-size="12" font-weight="400" fill="#475569" text-anchor="start">you apply from the push</text>
+<rect x="68" y="752" width="70" height="20" rx="10.0" fill="#fef3c7"/>
+<text x="103.0" y="767" font-size="10" font-weight="600" fill="#b45309" text-anchor="middle">push only</text>
+<rect x="50" y="792" width="220" height="64" rx="12" fill="none" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="64" y="816" font-size="11.5" font-weight="600" fill="#475569" text-anchor="start">Suggestions per country, or any</text>
+<text x="64" y="836" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">site added from its URL</text>
+<rect x="330" y="190" width="430" height="64" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="330" y="202" width="3" height="40" rx="1.5" fill="#ea6c0a"/>
+<g transform="translate(346,204)"><g fill="none" stroke="#ea6c0a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></g></g>
+<text x="376" y="219" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">Cron triggers</text>
+<text x="500" y="219" font-size="12" font-weight="400" fill="#475569" text-anchor="start" class="mono" xml:space="preserve">* * * * *</text>
+<text x="578" y="219" font-size="12" font-weight="400" fill="#475569" text-anchor="start">every minute</text>
+<text x="500" y="239" font-size="12" font-weight="400" fill="#475569" text-anchor="start" class="mono" xml:space="preserve">*/5 * * * *</text>
+<text x="592" y="239" font-size="12" font-weight="400" fill="#475569" text-anchor="start">heavy pages</text>
+<rect x="330" y="274" width="430" height="206" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="330" y="286" width="3" height="182" rx="1.5" fill="#ea6c0a"/>
+<g transform="translate(346,288)"><g fill="none" stroke="#ea6c0a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 18z"/></g></g>
+<text x="376" y="303" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">Worker · poll &amp; detect</text>
+<text x="348" y="328" font-size="12" font-weight="400" fill="#475569" text-anchor="start">1  Fetch each source — polite User-Agent, 1 request</text>
+<text x="348" y="347" font-size="12" font-weight="400" fill="#475569" text-anchor="start">2  Extract with its adapter (JSON path / HTMLRewriter)</text>
+<text x="348" y="366" font-size="12" font-weight="400" fill="#475569" text-anchor="start">3  Normalize: id, address, zip, m², rooms, rent, date</text>
+<text x="348" y="385" font-size="12" font-weight="400" fill="#475569" text-anchor="start">4  Diff against the IDs it has seen (KV)</text>
+<text x="348" y="404" font-size="12" font-weight="400" fill="#475569" text-anchor="start">5  First run only records · burst guard · fail alerts</text>
+<text x="348" y="423" font-size="12" font-weight="400" fill="#475569" text-anchor="start">→  workflow_dispatch for every new open listing</text>
+<rect x="330" y="500" width="205" height="118" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="330" y="512" width="3" height="94" rx="1.5" fill="#ea6c0a"/>
+<g transform="translate(346,514)"><g fill="none" stroke="#ea6c0a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/></g></g>
+<text x="376" y="529" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">KV</text>
+<text x="348" y="554" font-size="12" font-weight="400" fill="#475569" text-anchor="start">seen IDs per source</text>
+<text x="348" y="573" font-size="12" font-weight="400" fill="#475569" text-anchor="start">kill switch ENABLED</text>
+<text x="348" y="592" font-size="12" font-weight="400" fill="#475569" text-anchor="start">failure counters</text>
+<rect x="555" y="500" width="205" height="118" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="555" y="512" width="3" height="94" rx="1.5" fill="#ea6c0a"/>
+<g transform="translate(571,514)"><g fill="none" stroke="#ea6c0a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></g></g>
+<text x="601" y="529" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">D1 · SQLite</text>
+<text x="573" y="554" font-size="12" font-weight="400" fill="#475569" text-anchor="start">listings · events</text>
+<text x="573" y="573" font-size="12" font-weight="400" fill="#475569" text-anchor="start">submissions · viewings</text>
+<text x="573" y="592" font-size="12" font-weight="400" fill="#475569" text-anchor="start">settings + history</text>
+<rect x="330" y="638" width="430" height="124" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="330" y="650" width="3" height="100" rx="1.5" fill="#ea6c0a"/>
+<g transform="translate(346,652)"><g fill="none" stroke="#ea6c0a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/></g></g>
+<text x="376" y="667" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">API · /api/*  (AGENT_TOKEN)</text>
+<text x="348" y="692" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start" class="mono" xml:space="preserve">GET   /api/config     criteria, applicant, text, sites</text>
+<text x="348" y="711" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start" class="mono" xml:space="preserve">POST  /api/claim      dedup · daily limit · viewing slot</text>
+<text x="348" y="730" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start" class="mono" xml:space="preserve">POST  /api/event      every decision, with timing</text>
+<text x="348" y="749" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start" class="mono" xml:space="preserve">GET   /api/viewings   booked viewing times</text>
+<rect x="330" y="782" width="430" height="128" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="330" y="794" width="3" height="104" rx="1.5" fill="#ea6c0a"/>
+<g transform="translate(346,796)"><g fill="none" stroke="#ea6c0a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></g></g>
+<text x="376" y="811" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">Dashboard · password login</text>
+<text x="348" y="836" font-size="12" font-weight="400" fill="#475569" text-anchor="start">Overview, charts, upcoming viewings, events</text>
+<text x="348" y="855" font-size="12" font-weight="400" fill="#475569" text-anchor="start">Listings + landlord replies (viewing, offer, rejected)</text>
+<text x="348" y="874" font-size="12" font-weight="400" fill="#475569" text-anchor="start">Edit criteria, applicant, text and sites — versioned</text>
+<text x="348" y="893" font-size="12" font-weight="400" fill="#475569" text-anchor="start">Test an adapter against the live page before saving</text>
+<rect x="820" y="190" width="440" height="74" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<circle cx="850" cy="227" r="15" fill="#4f46e5"/>
+<text x="850" y="232" font-size="14" font-weight="800" fill="#ffffff" text-anchor="middle">1</text>
+<text x="878" y="222" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">Load settings</text>
+<text x="878" y="243" font-size="12" font-weight="400" fill="#475569" text-anchor="start">GET /api/config → criteria, applicant, text, sites</text>
+<path d="M850 244 V276" stroke="#4f46e5" stroke-width="2" opacity="0.5"/>
+<rect x="820" y="278" width="440" height="74" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<circle cx="850" cy="315" r="15" fill="#4f46e5"/>
+<text x="850" y="320" font-size="14" font-weight="800" fill="#ffffff" text-anchor="middle">2</text>
+<text x="878" y="310" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">Hard filters — no LLM</text>
+<text x="878" y="331" font-size="12" font-weight="400" fill="#475569" text-anchor="start">area · m² · rooms · rent; most listings stop here</text>
+<path d="M850 332 V364" stroke="#4f46e5" stroke-width="2" opacity="0.5"/>
+<rect x="820" y="366" width="440" height="74" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<circle cx="850" cy="403" r="15" fill="#4f46e5"/>
+<text x="850" y="408" font-size="14" font-weight="800" fill="#ffffff" text-anchor="middle">3</text>
+<text x="878" y="398" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">Read the listing page</text>
+<text x="878" y="419" font-size="12" font-weight="400" fill="#475569" text-anchor="start">description, aconto, year built; staff contacts removed</text>
+<path d="M850 420 V452" stroke="#4f46e5" stroke-width="2" opacity="0.5"/>
+<rect x="820" y="454" width="440" height="74" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<circle cx="850" cy="491" r="15" fill="#4f46e5"/>
+<text x="850" y="496" font-size="14" font-weight="800" fill="#ffffff" text-anchor="middle">4</text>
+<text x="878" y="486" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">LLM score 0–100</text>
+<text x="878" y="507" font-size="12" font-weight="400" fill="#475569" text-anchor="start">against your wishes; returns only a score + reason</text>
+<path d="M850 508 V540" stroke="#4f46e5" stroke-width="2" opacity="0.5"/>
+<rect x="820" y="542" width="440" height="74" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<circle cx="850" cy="579" r="15" fill="#4f46e5"/>
+<text x="850" y="584" font-size="14" font-weight="800" fill="#ffffff" text-anchor="middle">5</text>
+<text x="878" y="574" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">Prepare the application</text>
+<text x="878" y="595" font-size="12" font-weight="400" fill="#475569" text-anchor="start">your text (template by rule) · profile values only</text>
+<path d="M850 596 V628" stroke="#4f46e5" stroke-width="2" opacity="0.5"/>
+<rect x="820" y="630" width="440" height="74" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<circle cx="850" cy="667" r="15" fill="#4f46e5"/>
+<text x="850" y="672" font-size="14" font-weight="800" fill="#ffffff" text-anchor="middle">6</text>
+<text x="878" y="662" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">Claim in D1 — atomic</text>
+<text x="878" y="683" font-size="12" font-weight="400" fill="#475569" text-anchor="start">no duplicate · daily limit · kill switch · free slot</text>
+<path d="M850 684 V716" stroke="#4f46e5" stroke-width="2" opacity="0.5"/>
+<rect x="820" y="718" width="440" height="74" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<circle cx="850" cy="755" r="15" fill="#4f46e5"/>
+<text x="850" y="760" font-size="14" font-weight="800" fill="#ffffff" text-anchor="middle">7</text>
+<text x="878" y="750" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">Submit over HTTP</text>
+<text x="878" y="771" font-size="12" font-weight="400" fill="#475569" text-anchor="start">or dry-run: the request is built and shown, not sent</text>
+<path d="M850 772 V804" stroke="#4f46e5" stroke-width="2" opacity="0.5"/>
+<rect x="820" y="806" width="440" height="74" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<circle cx="850" cy="843" r="15" fill="#4f46e5"/>
+<text x="850" y="848" font-size="14" font-weight="800" fill="#ffffff" text-anchor="middle">8</text>
+<text x="878" y="838" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">Log &amp; notify</text>
+<text x="878" y="859" font-size="12" font-weight="400" fill="#475569" text-anchor="start">event with timing → D1 · push → your phone</text>
+<rect x="856.0" y="899" width="368" height="21" rx="10.5" fill="#fee2e2"/>
+<text x="1040.0" y="915" font-size="11" font-weight="600" fill="#b91c1c" text-anchor="middle">captcha · changed form · unknown question → stop + push</text>
+<rect x="1320" y="190" width="270" height="112" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="1320" y="202" width="3" height="88" rx="1.5" fill="#059669"/>
+<g transform="translate(1336,204)"><g fill="none" stroke="#059669" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></g></g>
+<text x="1366" y="219" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">LLM API</text>
+<text x="1338" y="244" font-size="12" font-weight="400" fill="#475569" text-anchor="start">Gemini free tier · Claude optional</text>
+<text x="1338" y="263" font-size="12" font-weight="400" fill="#475569" text-anchor="start">scores + unknown-form proposals</text>
+<text x="1338" y="282" font-size="12" font-weight="400" fill="#475569" text-anchor="start">never writes a form value</text>
+<rect x="1320" y="330" width="270" height="130" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="1320" y="342" width="3" height="106" rx="1.5" fill="#059669"/>
+<g transform="translate(1336,344)"><g fill="none" stroke="#059669" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></g></g>
+<text x="1366" y="359" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">Landlord forms</text>
+<text x="1338" y="384" font-size="12" font-weight="400" fill="#475569" text-anchor="start">contact form · viewing booking</text>
+<text x="1338" y="403" font-size="12" font-weight="400" fill="#475569" text-anchor="start">· Contact Form 7 · plain HTML</text>
+<text x="1338" y="422" font-size="12" font-weight="400" fill="#475569" text-anchor="start">read live before each send</text>
+<text x="1338" y="441" font-size="12" font-weight="400" fill="#475569" text-anchor="start">captcha → stop + push</text>
+<rect x="1320" y="488" width="270" height="112" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="1320" y="500" width="3" height="88" rx="1.5" fill="#059669"/>
+<g transform="translate(1336,502)"><g fill="none" stroke="#059669" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/></g></g>
+<text x="1366" y="517" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">ntfy push</text>
+<text x="1338" y="542" font-size="12" font-weight="400" fill="#475569" text-anchor="start">match · sent · skipped · error</text>
+<text x="1338" y="561" font-size="12" font-weight="400" fill="#475569" text-anchor="start">no personal data in pushes</text>
+<text x="1338" y="580" font-size="12" font-weight="400" fill="#475569" text-anchor="start">→ your phone</text>
+<rect x="1320" y="628" width="270" height="112" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#shadow)"/>
+<rect x="1320" y="640" width="3" height="88" rx="1.5" fill="#059669"/>
+<g transform="translate(1336,642)"><g fill="none" stroke="#059669" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></g></g>
+<text x="1366" y="657" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">Your browser</text>
+<text x="1338" y="682" font-size="12" font-weight="400" fill="#475569" text-anchor="start">dashboard on workers.dev</text>
+<text x="1338" y="701" font-size="12" font-weight="400" fill="#475569" text-anchor="start">results, replies, settings</text>
+<text x="1338" y="720" font-size="12" font-weight="400" fill="#475569" text-anchor="start">kill switch</text>
+<path d="M270 244 C 298 244, 300 330, 328 330" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow-64748b)" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M270 364 C 298 364, 300 360, 328 360" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow-64748b)" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M270 484 C 298 484, 300 390, 328 390" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow-64748b)" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M270 604 C 298 604, 300 420, 328 420" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow-64748b)" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M270 724 C 298 724, 300 450, 328 450" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow-64748b)" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="257.0" y="150" width="66" height="20" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+<text x="290" y="164" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">HTTP GET</text>
+<path d="M545 254 V272" fill="none" stroke="#ea6c0a" stroke-width="2" marker-end="url(#arrow-ea6c0a)" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M432 480 V498" fill="none" stroke="#ea6c0a" stroke-width="2" marker-start="url(#arrow-ea6c0a)" marker-end="url(#arrow-ea6c0a)" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M657 618 V636" fill="none" stroke="#ea6c0a" stroke-width="2" marker-start="url(#arrow-ea6c0a)" marker-end="url(#arrow-ea6c0a)" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M760 846 H772 V560 H762" fill="none" stroke="#ea6c0a" stroke-width="1.6" stroke-dasharray="5 4" marker-start="url(#arrow-ea6c0a)" marker-end="url(#arrow-ea6c0a)" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M760 300 C 790 300, 790 227, 818 227" fill="none" stroke="#4f46e5" stroke-width="2.4" marker-end="url(#arrow-4f46e5)" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="585.0" y="156" width="186" height="20" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+<text x="678" y="170" font-size="11" font-weight="600" fill="#4f46e5" text-anchor="middle">workflow_dispatch · ~5 s  →</text>
+<path d="M790 227 H818" stroke="#4f46e5" stroke-width="1.6" stroke-dasharray="5 4"/>
+<circle cx="790" cy="227" r="3.5" fill="#4f46e5"/>
+<path d="M790 667 H818" stroke="#4f46e5" stroke-width="1.6" stroke-dasharray="5 4"/>
+<circle cx="790" cy="667" r="3.5" fill="#4f46e5"/>
+<path d="M790 843 H818" stroke="#4f46e5" stroke-width="1.6" stroke-dasharray="5 4"/>
+<circle cx="790" cy="843" r="3.5" fill="#4f46e5"/>
+<path d="M790 257 V843" stroke="#4f46e5" stroke-width="1.6" stroke-dasharray="5 4"/>
+<path d="M790 700 H762" fill="none" stroke="#4f46e5" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrow-4f46e5)" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="790" cy="700" r="3.5" fill="#4f46e5"/>
+<path d="M1260 491 C 1290 491, 1290 246, 1318 246" fill="none" stroke="#059669" stroke-width="2" marker-start="url(#arrow-059669)" marker-end="url(#arrow-059669)" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1260 755 C 1290 755, 1290 395, 1318 395" fill="none" stroke="#059669" stroke-width="2.4" marker-end="url(#arrow-059669)" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1260 843 C 1292 843, 1292 544, 1318 544" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#arrow-059669)" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1455 740 V958 H545 V912" fill="none" stroke="#059669" stroke-width="1.8" stroke-dasharray="6 4" marker-start="url(#arrow-059669)" marker-end="url(#arrow-059669)" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="866.0" y="946" width="268" height="20" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+<text x="1000" y="960" font-size="11" font-weight="600" fill="#059669" text-anchor="middle">HTTPS · password · signed session cookie</text>
+<text x="40" y="1010" font-size="14" font-weight="800" fill="#0f172a" text-anchor="start">Safety nets</text>
+<rect x="150" y="995" width="132" height="21" rx="10.5" fill="#e0e7ff"/>
+<text x="216.0" y="1011" font-size="11" font-weight="600" fill="#4338ca" text-anchor="middle">Dry-run by default</text>
+<rect x="292" y="995" width="196" height="21" rx="10.5" fill="#e0e7ff"/>
+<text x="390.0" y="1011" font-size="11" font-weight="600" fill="#4338ca" text-anchor="middle">No duplicates (atomic in D1)</text>
+<rect x="498" y="995" width="88" height="21" rx="10.5" fill="#e0e7ff"/>
+<text x="542.0" y="1011" font-size="11" font-weight="600" fill="#4338ca" text-anchor="middle">Daily limit</text>
+<rect x="596" y="995" width="88" height="21" rx="10.5" fill="#e0e7ff"/>
+<text x="640.0" y="1011" font-size="11" font-weight="600" fill="#4338ca" text-anchor="middle">Kill switch</text>
+<rect x="694" y="995" width="158" height="21" rx="10.5" fill="#fee2e2"/>
+<text x="773.0" y="1011" font-size="11" font-weight="600" fill="#b91c1c" text-anchor="middle">Captcha / login → stop</text>
+<rect x="862" y="995" width="196" height="21" rx="10.5" fill="#dcfce7"/>
+<text x="960.0" y="1011" font-size="11" font-weight="600" fill="#15803d" text-anchor="middle">LLM never fills a form field</text>
+<rect x="1068" y="995" width="183" height="21" rx="10.5" fill="#dcfce7"/>
+<text x="1159.5" y="1011" font-size="11" font-weight="600" fill="#15803d" text-anchor="middle">Your text, never the LLM's</text>
+<rect x="1261" y="995" width="234" height="21" rx="10.5" fill="#dcfce7"/>
+<text x="1378.0" y="1011" font-size="11" font-weight="600" fill="#15803d" text-anchor="middle">Personal data only in secrets / D1</text>
+<text x="40" y="1079" font-size="14" font-weight="800" fill="#0f172a" text-anchor="start">Timing</text>
+<path d="M150 1075 H1590" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round"/>
+<circle cx="150.0" cy="1075" r="6" fill="#94a3b8"/>
+<text x="150.0" y="1061" font-size="12" font-weight="600" fill="#0f172a" text-anchor="start">new listing</text>
+<circle cx="438.0" cy="1075" r="6" fill="#4f46e5"/>
+<text x="438.0" y="1061" font-size="12" font-weight="600" fill="#0f172a" text-anchor="middle">detected</text>
+<text x="294.0" y="1097" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">≤ 1 min</text>
+<circle cx="726.0" cy="1075" r="6" fill="#4f46e5"/>
+<text x="726.0" y="1061" font-size="12" font-weight="600" fill="#0f172a" text-anchor="middle">dispatched</text>
+<text x="582.0" y="1097" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">~5 s</text>
+<circle cx="1014.0" cy="1075" r="6" fill="#4f46e5"/>
+<text x="1014.0" y="1061" font-size="12" font-weight="600" fill="#0f172a" text-anchor="middle">runner up</text>
+<text x="870.0" y="1097" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">~20 s</text>
+<circle cx="1302.0" cy="1075" r="6" fill="#4f46e5"/>
+<text x="1302.0" y="1061" font-size="12" font-weight="600" fill="#0f172a" text-anchor="middle">scored</text>
+<text x="1158.0" y="1097" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">10 s – 2 min</text>
+<circle cx="1590.0" cy="1075" r="6" fill="#4f46e5"/>
+<text x="1590.0" y="1061" font-size="12" font-weight="600" fill="#0f172a" text-anchor="end">submitted</text>
+<text x="1446.0" y="1097" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">&lt; 1 s</text></svg>

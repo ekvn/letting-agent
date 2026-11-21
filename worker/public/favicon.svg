@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t">
+  <title id="t">bolig-agent</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3a6cf0"/>
+      <stop offset="1" stop-color="#1f47b8"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <!-- house -->
+  <path d="M26 66 L58 38 L90 66" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M36 60 V96 a4 4 0 0 0 4 4 H76 a4 4 0 0 0 4 -4 V60" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="51" y="74" width="14" height="26" rx="3" fill="#fff"/>
+  <!-- signal: the agent spotted something new -->
+  <path d="M92 30 a14 14 0 0 1 14 14" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".85"/>
+  <path d="M92 16 a28 28 0 0 1 28 28" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".55"/>
+  <circle cx="92" cy="44" r="9" fill="#4cc38a" stroke="#fff" stroke-width="4"/>
+</svg>

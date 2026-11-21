@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Lejebolig agent</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"
+          integrity="sha384-bs/nf9FbdNouRbMiFcrcZfLXYPKiPaGVGplVbv7dLGECccEXDW+S3zjqSKR5ZEaD"
+          crossorigin="anonymous" defer></script>
+  <script src="/i18n.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1 class="brand"><img src="/favicon.svg" alt="" width="26" height="26"> Lejebolig agent</h1>
+    <div class="modes" role="radiogroup" aria-label="Tilstand" id="modes">
+      <button type="button" role="radio" data-mode="live" aria-checked="true" title="Dine rigtige data">Live</button>
+      <button type="button" role="radio" data-mode="demo" aria-checked="false" title="Eksempeldata, intet sendes">Demo</button>
+      <button type="button" role="radio" data-mode="test" aria-checked="false" title="Sandkasse til systemtjek">Test</button>
+    </div>
+    <div class="right">
+      <a class="coffee" href="https://buymeacoffee.com/lejeboligagent" target="_blank" rel="noopener" title="Støt projektet">
+        <img src="/buy-me-a-coffee.png" alt="Buy me a coffee" width="107" height="30">
+      </a>
+      <label class="switch" title="Kill switch: slår Workeren og al afsendelse fra">
+        <input type="checkbox" id="enabled" role="switch"> <span id="enabled-label">Aktiv</span>
+      </label>
+      <form method="post" action="/logout" id="logout"><button class="link" type="submit">Log ud</button></form>
+    </div>
+  </header>
+  <div class="banner" id="mode-banner" hidden></div>
+  <nav role="tablist">
+    <button role="tab" data-tab="overview" aria-selected="true">Oversigt</button>
+    <button role="tab" data-tab="listings">Lejligheder</button>
+    <button role="tab" data-tab="criteria">Kriterier</button>
+    <button role="tab" data-tab="applicant">Ansøger</button>
+    <button role="tab" data-tab="message">Tekst</button>
+    <button role="tab" data-tab="sources">Hjemmesider</button>
+    <button role="tab" data-tab="history">Ændringslog</button>
+    <button role="tab" data-tab="checks" hidden>Systemtjek</button>
+  </nav>
+  <main>
+    <section id="tab-overview">
+      <div class="kpis" id="kpis"></div>
+      <p class="kpi-more muted" id="kpi-more"></p>
+      <div class="grid two">
+        <div class="card"><h2>Kilder</h2><ul class="source-list" id="source-chips"></ul></div>
+        <div class="card"><h2>Kommende fremvisninger</h2><div id="viewings"></div></div>
+      </div>
+      <div class="grid charts">
+        <div class="card"><h2>Pr. uge</h2><div class="chart-box"><canvas id="chart-weekly"></canvas></div></div>
+        <div class="card"><h2>Score-fordeling</h2><div class="chart-box"><canvas id="chart-scores"></canvas></div></div>
+        <div class="card"><h2>Tid fra opdagelse til ansøgning/push</h2><div class="chart-box"><canvas id="chart-timing"></canvas></div><p class="muted small" id="timing-summary"></p></div>
+        <div class="card"><h2>Pr. kilde</h2><div class="chart-box"><canvas id="chart-sources"></canvas></div></div>
+      </div>
+      <div class="card"><h2>Seneste hændelser</h2><div class="table-wrap"><table id="events"></table></div></div>
+    </section>
+
+    <section id="tab-listings" hidden>
+      <div class="card">
+        <div class="actions toolbar">
+          <label class="inline">Vis <select id="listing-filter">
+            <option value="interesting">Søgt, ville søge og manuelle match</option>
+            <option value="all">Alle</option>
+            <option value="submitted">Søgt</option>
+            <option value="dry_run">Ville søge (dry-run)</option>
+            <option value="match">Manuelle match</option>
+            <option value="skipped">Sprunget over</option>
+            <option value="error">Fejl</option>
+          </select></label>
+        </div>
+        <div class="table-wrap"><table id="listings"></table></div>
+      </div>
+    </section>
+
+    <section id="tab-criteria" hidden>
+      <div class="card"><h2>Hårde krav</h2><p class="muted">Tjekkes i kode, før LLM'en spørges. Falder en annonce her, bruges der ingen LLM.</p><div id="criteria"></div></div>
+      <div class="card"><h2>LLM-vurdering</h2><div id="scoring"></div></div>
+    </section>
+    <section id="tab-applicant" hidden><div class="card"><h2>Ansøger</h2><div id="applicant"></div></div></section>
+    <section id="tab-message" hidden><div class="card"><h2>Ansøgningstekst</h2><div id="message"></div></div></section>
+    <section id="tab-sources" hidden><div class="card"><h2>Hjemmesider</h2><div id="sources"></div></div><div class="card" id="source-editor" hidden></div></section>
+    <section id="tab-history" hidden><div class="card"><h2>Ændringslog</h2><div id="history"></div></div></section>
+    <section id="tab-checks" hidden><div id="checks"></div></section>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
