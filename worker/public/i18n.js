@@ -231,6 +231,7 @@ function tr(s) {
   const lead = s.match(/^\s*/)[0], tail = s.match(/\s*$/)[0], core = s.trim();
   if (Object.prototype.hasOwnProperty.call(EN, core)) return lead + EN[core] + tail;
   for (const [re, out] of EN_PATTERNS) if (re.test(s)) return s.replace(re, out);
+  for (const [re, out] of EN_PATTERNS) if (re.test(core)) return lead + core.replace(re, out) + tail;
   return s;
 }
 
