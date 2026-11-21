@@ -14,7 +14,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
-screenshots = ["playwright>=1.48"]   # tools/screenshots.py and tools/capture_cej_form.py
+screenshots = ["playwright>=1.48"]   # tools/capture_cej_form.py
 
 [build-system]
 requires = ["setuptools>=69"]

@@ -11,18 +11,26 @@ It is **not** a listing aggregator. It applies only to listings that match your 
 
 ## Screenshots
 
-All screenshots show the built-in demo mode with invented example data.
+<p align="center"><img src="docs/screenshots/banner.jpg" alt="Letting Agent: the dashboard on a computer and a phone" width="900"></p>
 
-<p align="center"><img src="docs/screenshots/overview.png" alt="Overview: key figures, sources, upcoming viewings and charts" width="900"></p>
+<p align="center">
+  <img src="docs/screenshots/web-01-overview.jpg" alt="Overview with key figures, sources, upcoming viewings and a push notification" width="440">
+  <img src="docs/screenshots/web-02-listing-detail.jpg" alt="Listings: applied 56 seconds after the listing went up" width="440">
+  <img src="docs/screenshots/web-03-charts.jpg" alt="Charts: applications per week, score distribution, time from detection to application" width="440">
+  <img src="docs/screenshots/web-04-scoring.jpg" alt="LLM assessment: weighted wishes and what the LLM may see" width="440">
+  <img src="docs/screenshots/web-05-templates.jpg" alt="Your own application texts, chosen by rules" width="440">
+  <img src="docs/screenshots/web-06-catalog.jpg" alt="Choose your own websites from suggestions per country" width="440">
+</p>
 
-| | |
-|---|---|
-| <img src="docs/screenshots/listings.png" alt="Listings with score, result and the landlord's answer" width="440"> | <img src="docs/screenshots/llm-assessment.png" alt="LLM assessment: weighted wishes, what the LLM sees, score limits" width="440"> |
-| **Listings**: every assessed home with score, result and the landlord's answer; details show each step. | **LLM assessment**: weighted wishes, which facts the LLM may see, and the scores for applying and for a push. |
-| <img src="docs/screenshots/templates.png" alt="Several application texts with rules" width="440"> | <img src="docs/screenshots/websites.png" alt="Suggested websites per country" width="440"> |
-| **Your texts**: several templates, picked by website, postcode or rooms. The LLM never writes them. | **Websites**: suggestions per country, or add any site from its address. |
-| <img src="docs/screenshots/overview-dark.png" alt="Dark mode" width="440"> | <img src="docs/screenshots/phone.png" alt="On a phone" width="200"> |
-| Dark mode, and Danish or English (DA/EN). | Works on a phone. |
+<p align="center">
+  <img src="docs/screenshots/mobile-01-overview.jpg" alt="On a phone: overview and a push notification" width="172">
+  <img src="docs/screenshots/mobile-02-listing-detail.jpg" alt="On a phone: listings" width="172">
+  <img src="docs/screenshots/mobile-03-scoring.jpg" alt="On a phone: weighted wishes" width="172">
+  <img src="docs/screenshots/mobile-04-templates.jpg" alt="On a phone: application texts" width="172">
+  <img src="docs/screenshots/mobile-05-catalog.jpg" alt="On a phone: suggested websites" width="172">
+</p>
+
+<p align="center"><sub>All screenshots show the built-in demo mode with invented example data; landlords are shown as "Landlord A, B, C …".</sub></p>
 
 ## How it works
 
@@ -241,7 +249,7 @@ Letting Agent is free. If it helped you find a home, you can buy the author a co
 
 ## Contributing
 
-Suggestions for more sites and countries are the most useful contribution: add an adapter under `config/catalog/<country>/` (see `notes/countries.md` for what to check first), run the tests, and open a pull request. Screenshots are made with `python tools/screenshots.py` against a local demo. Security problems: please report them privately, see [SECURITY.md](SECURITY.md).
+Suggestions for more sites and countries are the most useful contribution: add an adapter under `config/catalog/<country>/` (see `notes/countries.md` for what to check first), run the tests, and open a pull request. Security problems: please report them privately, see [SECURITY.md](SECURITY.md).
 
 ## Responsible use
 
