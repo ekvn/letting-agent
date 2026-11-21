@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/logo.svg" alt="" width="96" height="96"></p>
 <p align="center"><a href="https://buymeacoffee.com/lejeboligagent"><img src="docs/buy-me-a-coffee.png" alt="Buy me a coffee" height="44"></a></p>
 <h1 align="center">Letting Agent</h1>
-<p align="center">Watches Danish landlords' websites for new rental listings and applies through the landlord's own form within minutes. Free to run.<br><sub>Danish name: <b>Lejebolig agent</b>.</sub></p>
+<p align="center">Watches landlords' websites for new rental listings and applies through the landlord's own form within minutes. Free to run.<br><sub>Danish name: <b>Lejebolig agent</b>.</sub></p>
 
 ---
 
