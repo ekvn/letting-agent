@@ -29,3 +29,6 @@ worker/src/sources.generated.ts
 
 # Local preview config
 .claude/launch.json
+
+# Claude Code project instructions (kept locally)
+CLAUDE.md
