@@ -14,20 +14,20 @@ It is **not** a listing aggregator. It applies only to listings that match your 
 <p align="center"><img src="docs/screenshots/banner.jpg" alt="Letting Agent: the dashboard on a computer and a phone" width="900"></p>
 
 <p align="center">
-  <img src="docs/screenshots/web-01-overview.jpg" alt="Overview with key figures, sources, upcoming viewings and a push notification" width="440">
-  <img src="docs/screenshots/web-02-listing-detail.jpg" alt="Listings: applied 56 seconds after the listing went up" width="440">
-  <img src="docs/screenshots/web-03-charts.jpg" alt="Charts: applications per week, score distribution, time from detection to application" width="440">
-  <img src="docs/screenshots/web-04-scoring.jpg" alt="LLM assessment: weighted wishes and what the LLM may see" width="440">
-  <img src="docs/screenshots/web-05-templates.jpg" alt="Your own application texts, chosen by rules" width="440">
-  <img src="docs/screenshots/web-06-catalog.jpg" alt="Choose your own websites from suggestions per country" width="440">
+  <img src="docs/screenshots/web-01-overview.jpg" alt="Overview with key figures, sources, upcoming viewings and a push notification" width="410">
+  <img src="docs/screenshots/web-02-listing-detail.jpg" alt="Listings: applied 56 seconds after the listing went up" width="410">
+  <img src="docs/screenshots/web-03-charts.jpg" alt="Charts: applications per week, score distribution, time from detection to application" width="410">
+  <img src="docs/screenshots/web-04-scoring.jpg" alt="LLM assessment: weighted wishes and what the LLM may see" width="410">
+  <img src="docs/screenshots/web-05-templates.jpg" alt="Your own application texts, chosen by rules" width="410">
+  <img src="docs/screenshots/web-06-catalog.jpg" alt="Choose your own websites from suggestions per country" width="410">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/mobile-01-overview.jpg" alt="On a phone: overview and a push notification" width="172">
-  <img src="docs/screenshots/mobile-02-listing-detail.jpg" alt="On a phone: listings" width="172">
-  <img src="docs/screenshots/mobile-03-scoring.jpg" alt="On a phone: weighted wishes" width="172">
-  <img src="docs/screenshots/mobile-04-templates.jpg" alt="On a phone: application texts" width="172">
-  <img src="docs/screenshots/mobile-05-catalog.jpg" alt="On a phone: suggested websites" width="172">
+  <img src="docs/screenshots/mobile-01-overview.jpg" alt="On a phone: overview and a push notification" width="160">
+  <img src="docs/screenshots/mobile-02-listing-detail.jpg" alt="On a phone: listings" width="160">
+  <img src="docs/screenshots/mobile-03-scoring.jpg" alt="On a phone: weighted wishes" width="160">
+  <img src="docs/screenshots/mobile-04-templates.jpg" alt="On a phone: application texts" width="160">
+  <img src="docs/screenshots/mobile-05-catalog.jpg" alt="On a phone: suggested websites" width="160">
 </p>
 
 <p align="center"><sub>All screenshots show the built-in demo mode with invented example data; landlords are shown as "Landlord A, B, C …".</sub></p>
