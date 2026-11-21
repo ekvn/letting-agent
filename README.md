@@ -241,7 +241,7 @@ Letting Agent is free. If it helped you find a home, you can buy the author a co
 
 ## Contributing
 
-Suggestions for more sites and countries are the most useful contribution: add an adapter under `config/catalog/<country>/` (see `notes/countries.md` for what to check first), run the tests, and open a pull request. Screenshots are made with `python tools/screenshots.py` against a local demo.
+Suggestions for more sites and countries are the most useful contribution: add an adapter under `config/catalog/<country>/` (see `notes/countries.md` for what to check first), run the tests, and open a pull request. Screenshots are made with `python tools/screenshots.py` against a local demo. Security problems: please report them privately, see [SECURITY.md](SECURITY.md).
 
 ## Responsible use
 

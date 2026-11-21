@@ -34,7 +34,7 @@ gh workflow run apply.yml -f listing="$(cat tests/fixtures/listings/kereby_28738
 cd worker && npm ci
 npx wrangler login
 npx wrangler kv namespace create STATE     # paste the id into wrangler.jsonc
-npx wrangler secret put GITHUB_REPO        # e.g. owner/bolig-agent
+npx wrangler secret put GITHUB_REPO        # e.g. owner/letting-agent
 npx wrangler secret put GITHUB_TOKEN       # fine-grained PAT: this repository only, Actions: read and write
 npx wrangler secret put NTFY_TOPIC
 npx wrangler deploy
