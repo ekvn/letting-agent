@@ -64,7 +64,14 @@ DEMO_PROFILE: dict[str, Any] = {
         "notify_min_score": 50,
     },
     "limits": {"dry_run": False, "live_sources": ["cej", "kereby"], "max_submissions_per_day": 5},
-    "notify": {"on_filtered": False, "on_low_score": True},
+    "notify": {
+        "on_filtered": False,
+        "on_low_score": True,
+        "rules": [
+            {"name": "Alle nye boliger", "enabled": False},
+            {"name": "Frederiksberg under 15.000", "enabled": True, "zip_codes": ["1800-2000"], "areas": ["Frederiksberg"], "max_rent": 15000},
+        ],
+    },
     "applicant": {
         "name": "Demo Person",
         "email": "demo@example.invalid",

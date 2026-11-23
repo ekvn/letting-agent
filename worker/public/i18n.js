@@ -185,6 +185,29 @@ const EN = {
   "Formular sendt": "Form sent", "Push": "Push", "Claim (dedup + døgnloft)": "Claim (dedup + daily limit)", "Sandkassen modtog formularen": "The sandbox received the form",
   "kun skrevet i GitHub-loggen (mock)": "only written to the GitHub log (mock)", "sendt med [TEST] i titlen; tjek telefonen": "sent with [TEST] in the title; check your phone",
   " · regelbaseret (mock)": " · rule-based (mock)", " · LLM (Gemini)": " · LLM (Gemini)",
+  // notifications tab
+  "Notifikationer": "Notifications", "Nye boliger": "New listings", "Agentens beslutninger": "The agent's decisions",
+  "Få en push i ntfy-appen, når en ny bolig dukker op, der passer til mindst én regel. Det kommer typisk inden for et minut, uanset om agenten søger boligen. Udfylder du intet i en regel, får du push for alle nye boliger.":
+    "Get a push in the ntfy app when a new listing appears that matches at least one rule. It usually arrives within a minute, whether or not the agent applies. A rule with nothing filled in gives a push for every new listing.",
+  "Ingen regler endnu, så du får ingen push for nye boliger. Tilføj en regel nedenfor.": "No rules yet, so you get no push for new listings. Add a rule below.",
+  "Tilføj:": "Add:", "Alle nye boliger": "All new listings", "Kun Frederiksberg": "Frederiksberg only", "Tom regel": "Empty rule",
+  "Navn, fx Frederiksberg under 15.000": "Name, e.g. Frederiksberg under 15,000", "Navn på reglen": "Rule name", "Fjern regel": "Remove rule", "Fjern reglen?": "Remove the rule?",
+  "Alle hjemmesider, du følger": "All websites you follow", "· slået fra": "· turned off",
+  "Postnumre (komma, fx 1800-2000, 2100)": "Postcodes (comma, e.g. 1800-2000, 2100)", "Områdenavne (komma, fx Frederiksberg)": "Area names (comma, e.g. Frederiksberg)",
+  "Husleje (kr./md.)": "Rent (DKK/month)", "fra": "from", "til": "to", "Fra": "From", "Til": "To",
+  "Hvilke af de seneste boliger ville have givet push?": "Which of the latest listings would have given a push?",
+  "ingen push": "no push", "uden navn": "unnamed", "Højst 20 regler": "At most 20 rules",
+  "Husleje er prisen på hjemmesidens liste uden aconto. Mangler en værdi (fx husleje), tæller den som opfyldt. Nødstoppet stopper også disse push. Ved et udbrud af mange nye boliger på én gang sendes kun en advarsel.":
+    "Rent is the price on the website's list, without utilities. A missing value (e.g. rent) counts as met. The kill switch stops these pushes too. If many new listings appear at once, only a warning is sent.",
+  "Gem regler": "Save rules", "Send testbesked": "Send test message", "Testbeskeden kan kun sendes i rigtig tilstand.": "The test message can only be sent in live mode.",
+  "Testbesked sendt. Tjek ntfy-appen.": "Test message sent. Check the ntfy app.", "Testbeskeden blev ikke sendt": "The test message was not sent",
+  "testbeskeden sendes kun i rigtig tilstand": "the test message is only sent in live mode", "NTFY_TOPIC er ikke sat som secret på Workeren": "NTFY_TOPIC is not set as a secret on the Worker",
+  "Når agenten har vurderet en bolig, kan den også sende en push.": "When the agent has assessed a listing, it can also send a push.",
+  "Push for boliger, der falder i de hårde krav": "Push for listings that fail the hard requirements",
+  "Sendes altid": "Always sent",
+  "Match (du skal selv søge), Ville søge (dry-run), Sendt, Ikke sendt, Stoppet (fx captcha), Afsendelse fejlede og Fejl. De kan ikke slås fra, så du aldrig går glip af noget, agenten har gjort eller ikke kunne.":
+    "Match (you apply yourself), Would apply (dry run), Sent, Not sent, Stopped (e.g. captcha), Sending failed and Error. They cannot be turned off, so you never miss something the agent did or could not do.",
+  "Push ved lav score slås til og fra under": "The low-score push is turned on and off under",
 };
 
 // Strings with numbers or names in them.
@@ -223,6 +246,10 @@ const EN_PATTERNS = [
   [/^status (\w+)$/, "status $1"],
   [/^(.+) · (mock|rigtige integrationer)$/, (m, a, b) => `${a} · ${b === "mock" ? "mock" : "real integrations"}`],
   [/^(.+) \((\d+) sek\.\)$/, (m, a, n) => `${tr(a)} (${n} s)`],
+  [/^(\d+) af de seneste (\d+) boliger passer til mindst én aktiv regel\.$/, "$1 of the latest $2 listings match at least one active rule."],
+  [/^Boliger med score fra (\d+) søges automatisk\. Grænsen ændres under Kriterier → LLM-vurdering\.$/, "Listings scoring $1 or more are applied for automatically. Change the threshold under Criteria → LLM assessment."],
+  [/^Push ved lav score \(under (\d+)\) fra score$/, "Push on low score (below $1) from score"],
+  [/^notifikationsregel (\d+): (.*)$/, (m, n, rest) => `notification rule ${n}: ${rest}`],
 ];
 
 function tr(s) {

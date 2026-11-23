@@ -1,6 +1,7 @@
 import { LANDLORD_STATUSES, setLandlordStatus, upcomingViewings } from "./api";
 import { DEMO_SUGGEST_DELAY_MS, demoSuggestion, demoTest, isDemoUrl } from "./demo";
 import { dispatchWorkflow } from "./github";
+import { push } from "./notify";
 import { envFor, modeFrom, type Mode } from "./mode";
 import { ensureTestProfile, runChecks, startTestRun, testRunStatus } from "./sandbox";
 import { testSource } from "./sourcetest";
@@ -163,6 +164,18 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
       if (errors.length) return json({ ok: false, errors }, 422);
       return json({ ok: true, version: await putSetting(env, key, value, `rollback to v${version}`, now) });
     }
+  }
+
+  if (path === "/notify/test" && request.method === "POST") {
+    if (mode !== "live") return json({ ok: false, errors: ["testbeskeden sendes kun i rigtig tilstand"] }, 403);
+    if (!env.NTFY_TOPIC) return json({ ok: false, errors: ["NTFY_TOPIC er ikke sat som secret på Workeren"] }, 409);
+    await push(env, {
+      title: "Lejebolig agent: testbesked",
+      message: "Notifikationer virker. Nye boliger, der passer til dine regler, kommer her.",
+      tags: ["bell"],
+      priority: 3,
+    });
+    return json({ ok: true });
   }
 
   if (path === "/listing" && request.method === "GET") {

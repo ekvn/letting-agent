@@ -39,7 +39,14 @@ export const TEST_PROFILE = {
     min_score: 40,
   },
   limits: { dry_run: false, live_sources: [SANDBOX_SOURCE], max_submissions_per_day: 50 },
-  notify: { on_filtered: true, on_low_score: true },
+  notify: {
+    on_filtered: true,
+    on_low_score: true,
+    rules: [
+      { name: "Alle nye boliger", enabled: false },
+      { name: "Frederiksberg under 15.000", enabled: true, zip_codes: ["1800-2000"], areas: ["Frederiksberg"], max_rent: 15000 },
+    ],
+  },
   applicant: {
     name: "Test Person",
     email: "test@example.invalid",

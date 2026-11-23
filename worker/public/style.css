@@ -221,3 +221,17 @@ canvas { max-height: 280px; }
 .catalog-item:first-of-type { border-top: 0; }
 .catalog-item .desc, .catalog-item a.small { display: block; margin-top: 2px; }
 #source-editor select[aria-label="Land"], .onboarding select { max-width: 280px; }
+
+/* notification rules */
+.nrules { display: grid; gap: 12px; margin-bottom: 12px; }
+.nrule { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.nrule.off { opacity: .6; }
+.nrule-head { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; }
+.nrule-head input:not([type]) { font-weight: 600; }
+.nrule .section { margin-top: 14px; }
+.nrule form.settings { gap: 12px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.low-push { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.low-push input[type="number"] { width: 90px; }
+.nrule [hidden] { display: none !important; }
+.nrule form.settings { align-items: end; }

@@ -51,6 +51,8 @@ If the page has a captcha, the agent always stops before sending and pushes a li
 ### 5. Notification
 A push for: sent, skipped (with reason), error, captcha. Pushes contain listing facts, score and a summary of the request, never the application text or personal details.
 
+**New-listing pushes (Worker).** Before it dispatches a new listing, the Worker checks the profile's `notify.rules` (`worker/src/notifyRules.ts`) and sends a "Ny bolig" push if at least one enabled rule matches. A rule can limit by `sources`, `zip_codes` / `areas` (the area passes if either matches), and min/max `rent`, `rooms` and `m2`; an empty rule matches every new listing, and a missing value (e.g. rent only on the listing page) passes. Values come from the list page, so rent is without utilities. A KV key `notified:<source>:<id>` (14 days) makes sure a listing gives one push, also when a failed dispatch is retried. These pushes come in addition to the agent's own pushes, and the kill switch, first-run seeding and the burst guard stop them as well.
+
 ## Storage and dashboard
 - **Cloudflare D1** (SQLite, free plan) is the shared source of truth for applications and settings. KV holds the Worker's "seen" lists, failure counters and the kill switch.
 - The Worker has a small API (protected by `AGENT_TOKEN`, a secret shared between the Worker and Actions):
@@ -63,7 +65,7 @@ A push for: sent, skipped (with reason), error, captcha. Pushes contain listing 
   - Demo/test only (403 in live): `PUT /api/settings/<key>`, `POST /api/listing-status`, `POST /api/demo/reset`, `POST /api/demo/state`.
 - The agent never sends for real without an approved `claim`. A dry run does not need the storage.
 - **Dashboard (optional):** the same Worker serves a protected site at `https://<worker>.<account>.workers.dev` (files in `worker/public/`, data from `/ui/api/*`). Turned on by setting `DASHBOARD_PASSWORD`; otherwise only the API and ntfy are active.
-- **Configuration in the dashboard:** criteria, LLM assessment, application texts, applicant details and websites.
+- **Configuration in the dashboard:** criteria, LLM assessment, notification rules, application texts, applicant details and websites.
   - D1 table `settings` (key, JSON value, version, changed by/when) + `settings_history` for rollback.
   - The Worker reads sources from D1. `config/sources/*.yaml` (your own, empty in the repository) is the default until sources are saved in the dashboard.
   - Actions fetch the profile and text via `GET /api/config` (read access with `AGENT_TOKEN`). Writing only happens from the dashboard after signing in.

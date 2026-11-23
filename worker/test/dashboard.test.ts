@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleApi } from "../src/api";
 import { handleDashboard } from "../src/dashboard";
 import { loadSources, submitProblem, validateMessage, validateProfile, validateSources, VALIDATORS } from "../src/settings";
@@ -125,6 +125,15 @@ describe("settings", () => {
     expect(validateProfile({ search: { wish_list: [{ text: "Altan", weight: "maybe" }] } })[0]).toContain("vægt");
     expect(validateProfile({ search: { llm_inputs: [] } })[0]).toContain("mindst én");
     expect(validateProfile({ search: { llm_inputs: ["applicant"] } })[0]).toContain("ukendt LLM-input");
+    const rules = (r: unknown) => validateProfile({ notify: { rules: r } });
+    expect(rules([{ name: "Frb", enabled: true, sources: ["cej"], zip_codes: ["1800-2000"], areas: ["Frederiksberg"], max_rent: 15000, min_rooms: 2 }, {}])).toEqual([]);
+    expect(rules("alle")[0]).toContain("højst 20 regler");
+    expect(rules(Array(21).fill({}))[0]).toContain("højst 20 regler");
+    expect(rules([{ zip_codes: ["18"] }])[0]).toContain("notifikationsregel 1: postnummer");
+    expect(rules([{ min_rent: 9000, max_rent: 8000 }])[0]).toContain("min_rent er større end max_rent");
+    expect(rules([{ max_m2: -1 }])[0]).toContain("max_m2 skal være et tal");
+    expect(rules([{ name: "x".repeat(61) }])[0]).toContain("60 tegn");
+    expect(rules([{ sources: "cej" }])[0]).toContain("sources skal være en liste");
     expect(validateProfile({ search: { min_score: 60, notify_min_score: 80 } })[0]).toContain("push-grænsen");
     expect(validateProfile({ search: { min_score: 120 } })[0]).toContain("mellem 0 og 100");
     expect(validateProfile({ search: { zip_codes: ["41264", "10115-10179", "2100"] } })).toEqual([]);
@@ -237,5 +246,29 @@ describe("add-a-site suggestions", () => {
     expect(r.status).toBe(400);
     const anon = (await handleApi(req("/api/test-source", { method: "POST", body: "{}" }), e(), NOW))!;
     expect(anon.status).toBe(401);
+  });
+});
+
+describe("notification test push", () => {
+  it("sends only in live mode and only with a topic", async () => {
+    const cookie = await loginCookie();
+    const send = async (over: Partial<Env>, mode = "live") => {
+      const res = (await handleDashboard(req("/ui/api/notify/test", { method: "POST", body: "{}",
+        headers: { Cookie: cookie, "X-Bolig-Agent": "1", "X-Bolig-Mode": mode } }), e(over), NOW))!;
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    expect((await send({ NTFY_TOPIC: "t" }, "demo")).status).toBe(403);
+    expect((await send({ NTFY_TOPIC: undefined })).status).toBe(409);
+    const calls: string[] = [];
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      calls.push(String(init?.body));
+      return new Response("{}");
+    });
+    try {
+      expect((await send({ NTFY_TOPIC: "t" })).body).toEqual({ ok: true });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(JSON.parse(calls[0])).toMatchObject({ topic: "t", title: "Lejebolig agent: testbesked" });
   });
 });

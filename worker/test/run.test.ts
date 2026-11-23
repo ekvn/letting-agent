@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import cejBody from "../../tests/fixtures/cej/search_data.remix-deferred.txt?raw";
 import { runAll, runSource } from "../src/index";
+import { putSetting } from "../src/settings";
 import { CATALOG_SOURCES as SOURCES } from "../src/sources.generated";
 import type { Env } from "../src/types";
 
@@ -125,5 +126,56 @@ describe("runAll", () => {
     expect(await runAll(testEnv(), NOW, run.fetcher)).toEqual([]);
     expect(run.calls).toHaveLength(0);
     await env.STATE.delete("ENABLED");
+  });
+});
+
+describe("new-listing notifications", () => {
+  beforeEach(async () => {
+    for (const k of (await env.STATE.list()).keys) await env.STATE.delete(k.name);
+    await env.DB.batch([env.DB.prepare("DELETE FROM settings"), env.DB.prepare("DELETE FROM settings_history")]);
+  });
+
+  const withRules = (rules: unknown[]) => putSetting(env as unknown as Env, "profile", { search: {}, notify: { rules } }, "test", NOW);
+  const pushes = (calls: Call[]) => calls.filter((c) => c.url.includes("ntfy")).map((c) => JSON.parse(c.body!));
+
+  it("pushes once for a new listing that matches a rule", async () => {
+    await withRules([{ name: "Alle nye boliger", enabled: true }]);
+    const { body: before } = withoutFirstItem(cejBody);
+    await runSource(testEnv(), cej, NOW, fakeFetch(before).fetcher);
+    const run = fakeFetch(cejBody);
+    await runSource(testEnv(), cej, NOW, run.fetcher);
+    const sent = pushes(run.calls);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].title).toMatch(/^Ny bolig: /);
+    expect(sent[0].message).toContain("Regel: Alle nye boliger");
+    expect(sent[0].tags).toEqual(["house", "new"]);
+  });
+
+  it("sends nothing without rules or when no rule matches", async () => {
+    const { body: before } = withoutFirstItem(cejBody);
+    await runSource(testEnv(), cej, NOW, fakeFetch(before).fetcher);
+    const none = fakeFetch(cejBody);
+    await runSource(testEnv(), cej, NOW, none.fetcher);
+    expect(pushes(none.calls)).toHaveLength(0);
+
+    for (const k of (await env.STATE.list()).keys) await env.STATE.delete(k.name);
+    await withRules([{ name: "Andetsteds", zip_codes: ["9990-9999"] }, { name: "Slået fra", enabled: false }]);
+    await runSource(testEnv(), cej, NOW, fakeFetch(before).fetcher);
+    const miss = fakeFetch(cejBody);
+    await runSource(testEnv(), cej, NOW, miss.fetcher);
+    expect(pushes(miss.calls)).toHaveLength(0);
+    expect(miss.calls.filter((c) => c.url.includes("github"))).toHaveLength(1); // the agent still runs
+  });
+
+  it("does not push again when a failed dispatch is retried", async () => {
+    await withRules([{}]);
+    const { body: before, removedId } = withoutFirstItem(cejBody);
+    await runSource(testEnv(), cej, NOW, fakeFetch(before).fetcher);
+    const failed = fakeFetch(cejBody, { dispatchStatus: 500 });
+    await runSource(testEnv(), cej, NOW, failed.fetcher);
+    expect(pushes(failed.calls)).toHaveLength(1);
+    const retry = fakeFetch(cejBody);
+    expect(await runSource(testEnv(), cej, NOW, retry.fetcher)).toMatchObject({ triggered: [removedId] });
+    expect(pushes(retry.calls)).toHaveLength(0);
   });
 });

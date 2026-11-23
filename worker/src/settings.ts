@@ -157,6 +157,31 @@ export const WISH_WEIGHTS = ["must", "important", "nice", "avoid"];
 export const LLM_INPUTS = ["description", "title", "address", "area", "size", "rent", "rent_per_m2", "available_from",
   "building", "facilities", "terms", "deposit", "pets", "landlord"];
 
+/** profile.notify.rules from the Notifikationer tab (see notifyRules.ts). */
+function validateNotifyRules(rules: unknown): string[] {
+  if (rules === undefined || rules === null) return [];
+  if (!Array.isArray(rules) || rules.length > 20) return ["notifikationsregler skal være en liste med højst 20 regler"];
+  const errors: string[] = [];
+  const isList = (v: unknown) => v === undefined || v === null || (Array.isArray(v) && v.every((x) => typeof x === "string"));
+  rules.forEach((r: Record<string, unknown>, i) => {
+    const at = `notifikationsregel ${i + 1}`;
+    if (!r || typeof r !== "object") return void errors.push(`${at}: skal være et objekt`);
+    if (r.name !== undefined && (typeof r.name !== "string" || r.name.length > 60)) errors.push(`${at}: navnet må højst være 60 tegn`);
+    if (r.enabled !== undefined && typeof r.enabled !== "boolean") errors.push(`${at}: enabled skal være true eller false`);
+    for (const k of ["sources", "zip_codes", "areas"]) if (!isList(r[k])) errors.push(`${at}: ${k} skal være en liste med tekst`);
+    for (const z of Array.isArray(r.zip_codes) ? r.zip_codes : []) if (!ZIP.test(String(z))) errors.push(`${at}: postnummer "${z}" skal være 4–5 cifre eller et interval`);
+    for (const a of Array.isArray(r.areas) ? r.areas : []) if (String(a).length > 60) errors.push(`${at}: et områdenavn må højst være 60 tegn`);
+    for (const b of ["rent", "rooms", "m2"]) {
+      const min = r[`min_${b}`], max = r[`max_${b}`];
+      for (const [k, v] of [[`min_${b}`, min], [`max_${b}`, max]] as const) {
+        if (v !== undefined && v !== null && !(typeof v === "number" && Number.isFinite(v) && v >= 0)) errors.push(`${at}: ${k} skal være et tal ≥ 0`);
+      }
+      if (typeof min === "number" && typeof max === "number" && min > max) errors.push(`${at}: min_${b} er større end max_${b}`);
+    }
+  });
+  return errors;
+}
+
 export function validateProfile(value: unknown): string[] {
   const errors: string[] = [];
   const p = value as Record<string, Record<string, unknown>>;
@@ -203,6 +228,7 @@ export function validateProfile(value: unknown): string[] {
         for (const k of ["min_rooms", "max_rooms"]) if (r?.[k] !== undefined && r?.[k] !== null && !(typeof r[k] === "number" && (r[k] as number) >= 0)) errors.push(`${at}: ${k} skal være et tal ≥ 0`);
       });
   }
+  errors.push(...validateNotifyRules((p.notify ?? {}).rules));
   for (const z of (search.zip_codes as unknown[]) ?? []) {
     if (!ZIP.test(String(z))) errors.push(`postnummer "${z}" skal være 4–5 cifre eller et interval`);
   }

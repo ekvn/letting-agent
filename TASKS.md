@@ -51,6 +51,7 @@ Notification can be **ntfy only** (default) or **ntfy + dashboard**. The dashboa
 - [x] Document both options in the README.
 - [x] Live / Demo / Test: own D1 databases and KV prefix per mode, switch in the header. Demo with example data from the real agent (`demo.yml`) and a public, read-only `/demo`. Test with System check: Worker checks and the whole chain through `apply.yml` against the Worker's own sandbox, mock or real integrations. Verified in production 2026-11-20.
 - [x] LLM assessment in the dashboard: soft wishes with a weight, choice of what the LLM sees, score limits for applying and for pushes.
+- [x] Notifications tab (2026-11-23): rules for a "New listing" push from the Worker (websites, area, rent, rooms, m²), the agent's optional pushes in one place, and a test message.
 - [x] Only complete submit setups can send: "Send for real" is only shown for them, and incomplete ones stop with a push (City Apartment, Capital Bolig and HomeConnector set back to push only on 2026-11-21).
 - [x] Design clean-up: underline tabs, six key figures, source list, 2×2 charts, lighter tables, sticky action bar in the adapter editor.
 - [x] Choosing sites: a new installation follows no sites; the dashboard suggests ready adapters per country (`config/catalog/<country>/`, Denmark so far) or adds any site from its URL. The owner's own sites are untouched (they live in the owner's D1).

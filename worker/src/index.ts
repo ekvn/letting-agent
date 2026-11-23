@@ -2,12 +2,13 @@ import { DEFAULT_CRON, extractListings } from "./adapters";
 import { handleApi } from "./api";
 import { handleDashboard } from "./dashboard";
 import { handleSandbox } from "./sandbox";
-import { loadSources } from "./settings";
+import { getSetting, loadSources } from "./settings";
 import { dispatch } from "./github";
 import { push } from "./notify";
+import { matchingRules, newListingPush, type NotifyRule } from "./notifyRules";
 import { SOURCES } from "./sources.generated";
 import { diff, epochDay, type SourceState } from "./state";
-import type { Env, SourceConfig } from "./types";
+import type { Env, Listing, SourceConfig } from "./types";
 
 const DEFAULT_USER_AGENT = "bolig-agent/0.1 (low-volume personal rental watcher)";
 const FAILURE_ALERT_AT = 5; // consecutive failed runs (= minutes) before a push
@@ -75,7 +76,9 @@ export async function runSource(
   }
 
   const triggered: string[] = [];
+  const rules = result.triggers.length ? await notifyRules(env) : [];
   for (const listing of result.triggers) {
+    await notifyNewListing(env, listing, rules, fetcher);
     if (await dispatch(env, listing, fetcher)) triggered.push(listing.id);
     else {
       // Leave it as not-open so the next run retries the dispatch.
@@ -91,6 +94,34 @@ export async function runSource(
     listings: listings.length,
     triggered,
   };
+}
+
+const NOTIFIED_TTL = 14 * 24 * 3600;
+
+/** The Notifikationer tab's rules (profile.notify.rules). A D1 error must never stop the polling. */
+async function notifyRules(env: Env): Promise<NotifyRule[]> {
+  try {
+    const profile = await getSetting<{ notify?: { rules?: unknown } }>(env, "profile");
+    const rules = profile?.value?.notify?.rules;
+    return Array.isArray(rules) ? (rules as NotifyRule[]) : [];
+  } catch (err) {
+    console.error(`loading notification rules failed: ${err}`);
+    return [];
+  }
+}
+
+/** "Ny bolig" push for a new listing that matches a rule. Once per listing, also if the dispatch is retried. */
+async function notifyNewListing(env: Env, listing: Listing, rules: NotifyRule[], fetcher: typeof fetch) {
+  const matched = matchingRules(rules, listing);
+  if (!matched.length) return;
+  const key = `notified:${listing.source}:${listing.id}`;
+  if ((await env.STATE.get(key)) !== null) return;
+  await env.STATE.put(key, "1", { expirationTtl: NOTIFIED_TTL });
+  try {
+    await push(env, newListingPush(listing, matched), fetcher);
+  } catch (err) {
+    console.error(`new-listing push failed: ${err}`);
+  }
 }
 
 /** Sources polled on this cron trigger. Each trigger runs as its own invocation (own CPU budget). */

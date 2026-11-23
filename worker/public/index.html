@@ -36,6 +36,7 @@
     <button role="tab" data-tab="overview" aria-selected="true">Oversigt</button>
     <button role="tab" data-tab="listings">Lejligheder</button>
     <button role="tab" data-tab="criteria">Kriterier</button>
+    <button role="tab" data-tab="notify">Notifikationer</button>
     <button role="tab" data-tab="applicant">Ansøger</button>
     <button role="tab" data-tab="message">Tekst</button>
     <button role="tab" data-tab="sources">Hjemmesider</button>
@@ -79,6 +80,10 @@
     <section id="tab-criteria" hidden>
       <div class="card"><h2>Hårde krav</h2><p class="muted">Tjekkes i kode, før LLM'en spørges. Falder en annonce her, bruges der ingen LLM.</p><div id="criteria"></div></div>
       <div class="card"><h2>LLM-vurdering</h2><div id="scoring"></div></div>
+    </section>
+    <section id="tab-notify" hidden>
+      <div class="card"><h2>Nye boliger</h2><div id="notify-rules"></div></div>
+      <div class="card"><h2>Agentens beslutninger</h2><div id="notify-agent"></div></div>
     </section>
     <section id="tab-applicant" hidden><div class="card"><h2>Ansøger</h2><div id="applicant"></div></div></section>
     <section id="tab-message" hidden><div class="card"><h2>Ansøgningstekst</h2><div id="message"></div></div></section>

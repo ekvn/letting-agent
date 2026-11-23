@@ -42,6 +42,17 @@ limits:
 notify:
   on_filtered: false       # push for listings rejected by the hard filters (noisy)
   on_low_score: true       # push for listings rejected by the LLM score
+  # "Ny bolig" push from the Worker as soon as a new listing is found (edited under
+  # Notifications in the dashboard). A listing gets one push if any enabled rule
+  # matches; an empty rule matches everything. Rent is the list price without utilities.
+  # rules:
+  #   - name: Frederiksberg under 15.000
+  #     enabled: true
+  #     sources: []            # empty = every site you follow
+  #     zip_codes: ["1800-2000"]
+  #     areas: ["Frederiksberg"]
+  #     max_rent: 15000
+  #     min_rooms: 2
 
 # Personal details. In Actions, APPLICANT_* secrets override these values.
 applicant:

@@ -313,7 +313,7 @@ function field(label, input, cls) { return el("label", { class: cls }, label, in
 
 // ---------------------------------------------------------------- criteria
 function renderCriteria() {
-  const p = currentProfile(), s = p.search || {}, lim = p.limits || {}, nt = p.notify || {};
+  const p = currentProfile(), s = p.search || {}, lim = p.limits || {};
   const errBox = el("p", { class: "errors full" });
   const f = el("form", { class: "settings" },
     field("Postnumre (komma, fx 1000-1499, 2100)", el("input", { name: "zip_codes", value: (s.zip_codes || []).join(", ") }), "full"),
@@ -325,7 +325,6 @@ function renderCriteria() {
     field("Maks. husleje i alt inkl. aconto (kr./md.)", el("input", { name: "max_total_rent", type: "number", min: 0, value: s.max_total_rent ?? "" })),
     field("Maks. husleje uden aconto (valgfri)", el("input", { name: "max_rent", type: "number", min: 0, value: s.max_rent ?? "" })),
     field("Maks. ansøgninger pr. døgn", el("input", { name: "max_submissions_per_day", type: "number", min: 0, value: lim.max_submissions_per_day ?? 5 })),
-    el("label", { class: "check" }, el("input", { type: "checkbox", name: "on_filtered", checked: nt.on_filtered }), "Push for annoncer, der falder i filtrene"),
     errBox,
     el("div", { class: "actions full" }, el("button", { class: "btn primary", type: "submit" }, "Gem kriterier")),
   );
@@ -340,7 +339,6 @@ function renderCriteria() {
     }
     prof.search = search;
     prof.limits = { ...prof.limits, max_submissions_per_day: num(d.max_submissions_per_day) ?? 5 };
-    prof.notify = { ...prof.notify, on_filtered: f.elements.on_filtered.checked };
     await saveSetting("profile", prof, errBox);
   });
   $("criteria").replaceChildren(...[notSavedNotice("profile", "Profilen"), f].filter(Boolean));
@@ -429,20 +427,17 @@ function renderScoring() {
   // 3. thresholds
   const sendAt = el("input", { type: "number", min: 0, max: 100, value: s.min_score ?? 70, "aria-label": "Send ved score" });
   const sendRange = el("input", { type: "range", min: 0, max: 100, step: 5, value: s.min_score ?? 70, "aria-label": "Send ved score" });
-  const pushOn = el("input", { type: "checkbox", checked: nt.on_low_score ?? true });
-  const pushAt = el("input", { type: "number", min: 0, max: 100, value: s.notify_min_score ?? 0, "aria-label": "Push fra score" });
+  // The low-score push is set in the Notifikationer tab; the scale shows what is saved.
+  const pushOn = { checked: nt.on_low_score ?? true }, pushAt = { value: s.notify_min_score ?? 0 };
   const scale = el("div", { class: "scale" });
   const scaleText = el("p", { class: "muted small" });
   sendRange.addEventListener("input", () => { sendAt.value = sendRange.value; update(false); });
   sendAt.addEventListener("input", () => { sendRange.value = sendAt.value; update(false); });
-  pushAt.addEventListener("input", () => update(false));
-  pushOn.addEventListener("change", () => update(false));
 
   function update(redraw = true) {
     if (redraw) drawWishes();
     const send = Math.max(0, Math.min(100, Number(sendAt.value) || 0));
     const from = pushOn.checked ? Math.max(0, Math.min(send, Number(pushAt.value) || 0)) : send;
-    pushAt.disabled = READONLY || !pushOn.checked;
     scale.replaceChildren(
       el("span", { class: "seg skip", style: `flex:${from}` }, from >= 12 ? "springes over" : ""),
       el("span", { class: "seg maybe", style: `flex:${send - from}` }, send - from >= 12 ? "push, du søger selv" : ""),
@@ -457,8 +452,9 @@ function renderScoring() {
     const prof = currentProfile();
     const list = wishes.map((w) => ({ text: w.text.trim(), weight: w.weight || "important" })).filter((w) => w.text);
     prof.search = { ...prof.search, wish_list: list, wishes: wishesText(list), llm_inputs: Object.keys(LLM_INPUTS).filter((k) => inputs.has(k)),
-      min_score: num(sendAt.value) ?? 70, notify_min_score: pushOn.checked ? num(pushAt.value) ?? 0 : 0 };
-    prof.notify = { ...prof.notify, on_low_score: pushOn.checked };
+      min_score: num(sendAt.value) ?? 70 };
+    // Keep the push threshold (Notifikationer tab) at or below the send threshold.
+    if ((prof.search.notify_min_score ?? 0) > prof.search.min_score) prof.search.notify_min_score = prof.search.min_score;
     await saveSetting("profile", prof, errBox);
   };
 
@@ -477,9 +473,9 @@ function renderScoring() {
         el("button", { class: "btn small", type: "button", onclick: () => { inputs.clear(); DEFAULT_LLM_INPUTS.forEach((k) => inputs.add(k)); renderScoringKeep(); } }, "Anbefalet"))),
     el("div", { class: "section" }, el("h3", {}, "3. Hvornår der sendes"),
       el("div", { class: "thresholds" },
-        el("label", {}, "Send ansøgning ved score fra", el("div", { class: "range-row" }, sendRange, sendAt)),
-        el("label", { class: "check" }, pushOn, "Push om lavere score fra"), pushAt),
-      scale, scaleText),
+        el("label", {}, "Send ansøgning ved score fra", el("div", { class: "range-row" }, sendRange, sendAt))),
+      scale, scaleText,
+      el("p", { class: "muted small" }, "Push ved lav score slås til og fra under ", el("button", { class: "link", type: "button", "data-ro-ok": true, onclick: () => showTab("notify") }, "Notifikationer"), ".")),
     el("details", { class: "section" }, el("summary", {}, "Sådan ser LLM'en en annonce (forhåndsvisning)"),
       el("p", { class: "muted small" }, "Med den nyeste annonce i oversigten. Beskrivelsen hentes fra annoncesiden, når agenten kører."), preview),
     errBox,
@@ -695,6 +691,155 @@ function renderMessage() {
     strip, editor, usage, errBox,
     el("div", { class: "actions sticky-bar" }, el("button", { class: "btn primary", onclick: save }, "Gem tekster")),
   ].filter(Boolean));
+}
+
+// ---------------------------------------------------------------- notifications
+// Rules for "Ny bolig" pushes (profile.notify.rules). The Worker sends them when it finds a
+// new listing. Must match worker/src/notifyRules.ts (ruleMatches, areaMatches).
+const NOTIFY_BOUNDS = [["rent", "Husleje (kr./md.)"], ["rooms", "Værelser"], ["m2", "m²"]];
+function areaMatches(l, areas) {
+  const hay = `${l.city || ""} ${l.address || ""}`.toLocaleLowerCase("da");
+  return areas.some((a) => {
+    const w = String(a).trim().toLocaleLowerCase("da");
+    return w && new RegExp(`(?<![\\p{L}\\p{N}_])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "u").test(hay);
+  });
+}
+function notifyRuleMatches(r, l) {
+  if (r.enabled === false) return false;
+  if (r.sources?.length && !r.sources.includes(l.source)) return false;
+  const zips = r.zip_codes || [], areas = (r.areas || []).filter((a) => String(a).trim());
+  if ((zips.length || areas.length) && !zipMatches(l.zip, zips) && !areaMatches(l, areas)) return false;
+  for (const [k] of NOTIFY_BOUNDS) {
+    const v = l[k];
+    if (typeof v !== "number") continue;
+    if (typeof r[`min_${k}`] === "number" && v < r[`min_${k}`]) return false;
+    if (typeof r[`max_${k}`] === "number" && v > r[`max_${k}`]) return false;
+  }
+  return true;
+}
+const NOTIFY_PRESETS = [
+  ["Alle nye boliger", { name: "Alle nye boliger" }],
+  ["Kun Frederiksberg", { name: "Frederiksberg", zip_codes: ["1800-2000"], areas: ["Frederiksberg"] }],
+  ["Tom regel", { name: "" }],
+];
+
+function renderNotify() {
+  const prof = currentProfile(), nt = prof.notify || {}, s = prof.search || {};
+  const rules = structuredClone(Array.isArray(nt.rules) ? nt.rules : []);
+  const sources = currentSources();
+  const listings = state.overview?.listings || [];
+  const errBox = el("p", { class: "errors" });
+  const box = el("div", { class: "nrules" });
+  const usage = el("div");
+
+  const cleanRules = () => rules.map((r) => Object.fromEntries(Object.entries({
+    name: (r.name || "").trim(), enabled: r.enabled !== false, sources: r.sources, zip_codes: r.zip_codes, areas: r.areas,
+    ...Object.fromEntries(NOTIFY_BOUNDS.flatMap(([k]) => [[`min_${k}`, r[`min_${k}`]], [`max_${k}`, r[`max_${k}`]]])),
+  }).filter(([, v]) => v !== undefined && v !== null && !(typeof v === "number" && Number.isNaN(v)) && !(Array.isArray(v) && !v.length))));
+
+  function drawUsage() {
+    const rl = cleanRules();
+    if (!listings.length) { usage.replaceChildren(); return; }
+    const hits = listings.filter((l) => rl.some((r) => notifyRuleMatches(r, l)));
+    const rows = listings.slice(0, 10);
+    usage.replaceChildren(el("div", { class: "section" }, el("h3", {}, "Hvilke af de seneste boliger ville have givet push?"),
+      el("p", { class: "muted small" }, `${hits.length} af de seneste ${listings.length} boliger passer til mindst én aktiv regel.`),
+      el("div", { class: "table-wrap" }, el("table", {}, ...rows.map((l) => {
+        const names = rl.filter((r) => notifyRuleMatches(r, l)).map((r) => r.name || tr("uden navn"));
+        return el("tr", {},
+          el("td", { translate: "no" }, l.title || l.address || l.id),
+          el("td", { class: "muted", translate: "no" }, [l.zip, l.city].filter(Boolean).join(" ")),
+          el("td", { class: "muted" }, l.rent == null ? "–" : kr(l.rent)),
+          el("td", {}, names.length ? el("span", { class: "badge ok", translate: "no" }, names.join(", ")) : el("span", { class: "badge muted" }, "ingen push")));
+      })))));
+  }
+
+  function drawRule(r, i) {
+    const all = !r.sources?.length;
+    const siteBoxes = el("div", { class: "input-grid", hidden: all }, ...sources.map((src) => el("label", { class: "check" },
+      el("input", { type: "checkbox", checked: (r.sources || []).includes(src.name), onchange: (e) => {
+        const set = new Set(r.sources || []); if (e.target.checked) set.add(src.name); else set.delete(src.name); r.sources = [...set]; drawUsage(); } }),
+      el("span", { translate: "no" }, src.landlord || src.name), src.enabled ? null : el("span", { class: "muted small" }, " · slået fra"))));
+    const allBox = el("input", { type: "checkbox", checked: all, onchange: (e) => {
+      if (e.target.checked) { r.sources = []; siteBoxes.querySelectorAll("input").forEach((x) => { x.checked = false; }); }
+      siteBoxes.hidden = e.target.checked; drawUsage(); } });
+    const bound = (k, side) => el("input", { type: "number", min: 0, value: r[`${side}_${k}`] ?? "", "aria-label": `${side === "min" ? "Fra" : "Til"}`,
+      placeholder: side === "min" ? "fra" : "til", oninput: (e) => { r[`${side}_${k}`] = num(e.target.value); drawUsage(); } });
+    return el("div", { class: `nrule${r.enabled === false ? " off" : ""}` },
+      el("div", { class: "nrule-head" },
+        el("label", { class: "check", title: "Aktiv" }, el("input", { type: "checkbox", checked: r.enabled !== false, "aria-label": "Aktiv",
+          onchange: (e) => { r.enabled = e.target.checked; drawRule.redraw(); } })),
+        el("input", { value: r.name || "", maxlength: 60, placeholder: "Navn, fx Frederiksberg under 15.000", "aria-label": "Navn på reglen",
+          oninput: (e) => { r.name = e.target.value; drawUsage(); } }),
+        el("button", { class: "btn small danger", type: "button", title: "Fjern regel", "aria-label": "Fjern regel",
+          onclick: () => { if (confirm(tr("Fjern reglen?"))) { rules.splice(i, 1); drawRule.redraw(); } } }, "×")),
+      el("div", { class: "section" }, el("h3", {}, "Hjemmesider"),
+        el("label", { class: "check" }, allBox, "Alle hjemmesider, du følger"), siteBoxes),
+      el("form", { class: "settings section", onsubmit: (e) => e.preventDefault() },
+        field("Postnumre (komma, fx 1800-2000, 2100)", el("input", { value: (r.zip_codes || []).join(", "), oninput: (e) => { r.zip_codes = list(e.target.value); drawUsage(); } })),
+        field("Områdenavne (komma, fx Frederiksberg)", el("input", { value: (r.areas || []).join(", "), oninput: (e) => { r.areas = list(e.target.value); drawUsage(); } })),
+        ...NOTIFY_BOUNDS.map(([k, label]) => el("label", {}, label, el("div", { class: "pair" }, bound(k, "min"), bound(k, "max"))))));
+  }
+  drawRule.redraw = () => {
+    box.replaceChildren(...(rules.length ? rules.map(drawRule)
+      : [el("p", { class: "muted" }, "Ingen regler endnu, så du får ingen push for nye boliger. Tilføj en regel nedenfor.")]));
+    drawUsage();
+  };
+
+  const testBtn = el("button", { class: "btn", type: "button", onclick: async () => {
+    const res = await api("/notify/test", { method: "POST", body: {} });
+    if (res.ok) toast("Testbesked sendt. Tjek ntfy-appen."); else { showErrors(errBox, res.errors); toast("Testbeskeden blev ikke sendt"); }
+  } }, "Send testbesked");
+  if (MODE !== "live") testBtn.disabled = true;
+
+  const saveRules = async () => {
+    const p = currentProfile();
+    p.notify = { ...p.notify, rules: cleanRules() };
+    await saveSetting("profile", p, errBox);
+  };
+
+  drawRule.redraw();
+  $("notify-rules").replaceChildren(...[
+    notSavedNotice("profile", "Profilen"),
+    el("p", { class: "muted" }, "Få en push i ntfy-appen, når en ny bolig dukker op, der passer til mindst én regel. Det kommer typisk inden for et minut, uanset om agenten søger boligen. Udfylder du intet i en regel, får du push for alle nye boliger."),
+    box,
+    el("div", { class: "actions" }, el("span", { class: "muted small" }, "Tilføj:"),
+      ...NOTIFY_PRESETS.map(([label, preset]) => el("button", { class: "btn small", type: "button", onclick: () => {
+        if (rules.length >= 20) return toast("Højst 20 regler");
+        rules.push({ enabled: true, ...structuredClone(preset), name: preset.name ? tr(preset.name) : "" }); drawRule.redraw();
+        box.querySelector(".nrule:last-child input:not([type])")?.focus();
+      } }, `+ ${tr(label)}`))),
+    usage,
+    el("p", { class: "muted small" }, "Husleje er prisen på hjemmesidens liste uden aconto. Mangler en værdi (fx husleje), tæller den som opfyldt. Nødstoppet stopper også disse push. Ved et udbrud af mange nye boliger på én gang sendes kun en advarsel."),
+    errBox,
+    el("div", { class: "actions sticky-bar" }, el("button", { class: "btn primary", onclick: saveRules }, "Gem regler"), testBtn,
+      MODE !== "live" ? el("span", { class: "muted small" }, "Testbeskeden kan kun sendes i rigtig tilstand.") : null),
+  ].filter(Boolean));
+
+  // Pushes from the agent after it has looked at a listing (agent/run.py).
+  const agentErr = el("p", { class: "errors" });
+  const onFiltered = el("input", { type: "checkbox", checked: nt.on_filtered });
+  const onLow = el("input", { type: "checkbox", checked: nt.on_low_score ?? true });
+  const lowAt = el("input", { type: "number", min: 0, max: 100, value: s.notify_min_score ?? 0, "aria-label": "Push fra score" });
+  const sendAt = s.min_score ?? 70;
+  const syncLow = () => { lowAt.disabled = READONLY || !onLow.checked; };
+  onLow.addEventListener("change", syncLow); syncLow();
+  const saveAgent = async () => {
+    const p = currentProfile();
+    p.notify = { ...p.notify, on_filtered: onFiltered.checked, on_low_score: onLow.checked };
+    p.search = { ...p.search, notify_min_score: onLow.checked ? Math.min(num(lowAt.value) ?? 0, p.search?.min_score ?? 70) : 0 };
+    await saveSetting("profile", p, agentErr);
+  };
+  $("notify-agent").replaceChildren(
+    el("p", { class: "muted" }, "Når agenten har vurderet en bolig, kan den også sende en push."),
+    el("label", { class: "check" }, onFiltered, "Push for boliger, der falder i de hårde krav"),
+    el("div", { class: "low-push section" },
+      el("label", { class: "check" }, onLow, el("span", {}, `Push ved lav score (under ${sendAt}) fra score`)), lowAt),
+    el("p", { class: "muted small" }, `Boliger med score fra ${sendAt} søges automatisk. Grænsen ændres under Kriterier → LLM-vurdering.`),
+    el("div", { class: "section" }, el("h3", {}, "Sendes altid"),
+      el("p", { class: "muted small" }, "Match (du skal selv søge), Ville søge (dry-run), Sendt, Ikke sendt, Stoppet (fx captcha), Afsendelse fejlede og Fejl. De kan ikke slås fra, så du aldrig går glip af noget, agenten har gjort eller ikke kunne.")),
+    agentErr,
+    el("div", { class: "actions" }, el("button", { class: "btn primary", onclick: saveAgent }, "Gem")));
 }
 
 // ---------------------------------------------------------------- sources
@@ -1248,7 +1393,7 @@ async function pollRun(box, id, once = false) {
 // ---------------------------------------------------------------- load
 async function loadSettings() {
   state.settings = await api("/settings");
-  renderCriteria(); renderScoring(); renderApplicant(); renderMessage(); renderSources();
+  renderCriteria(); renderScoring(); renderNotify(); renderApplicant(); renderMessage(); renderSources();
 }
 
 async function load() {
