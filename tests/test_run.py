@@ -61,7 +61,7 @@ def submit_get(url, **kwargs):
     return SimpleNamespace(text=(FIXTURES / "kereby" / "case.html").read_text(encoding="utf-8"))
 
 
-def run_process(listing, provider, profile=PROFILE, template=TEMPLATE, example=False, store=None, live=False, post=None):
+def run_process(listing, provider, profile=PROFILE, template=TEMPLATE, example=False, store=None, live=False, post=None, **extra):
     pushes = []
     outcome = run.process(
         listing, profile, template, example, load_source(listing["source"]),
@@ -73,6 +73,7 @@ def run_process(listing, provider, profile=PROFILE, template=TEMPLATE, example=F
         live=live,
         push=lambda title, message, **kw: pushes.append({"title": title, "message": message, **kw}),
         now=lambda: datetime(2026, 11, 20, 10, 1, tzinfo=timezone.utc),
+        **extra,
     )
     return outcome, pushes
 

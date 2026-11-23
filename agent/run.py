@@ -30,7 +30,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import config, filters, message, notify, submit
+from . import applylink, config, filters, message, notify, submit
 from .detail import fetch_detail, http_get
 from .scoring import DemoProvider, Provider, ScoringError, get_provider, select_inputs, wishes_text
 from .store import Store, mode_from_env
@@ -98,7 +98,12 @@ def process(
     live: bool = False,
     push: PushFn = notify.push,
     now: Callable[[], datetime] = _now,
+    apply_link: Callable[[dict[str, Any]], str] | None = None,
+    approved: bool = False,
 ) -> Outcome:
+    """apply_link: makes the URL for a push's "Send ansøgning" button (None = no button).
+    approved: the user tapped that button, so this listing is sent even below the score
+    threshold and in dry run (`live` is then True); every other check still applies."""
     search = profile.get("search", {})
     notify_cfg = profile.get("notify", {})
     push = notify.with_preferences(push, notify_cfg, profile.get("country"), now)
@@ -160,11 +165,18 @@ def process(
 
     min_score = int(search.get("min_score", 70))
     flags = "".join(f"\n⚠ {f}" for f in result.red_flags)
-    if result.score < min_score:
+    submit_cfg = source_cfg.get("submit") or {}
+    # The one-tap button only where the agent could send: an http source, the user's own text.
+    can_send = submit_cfg.get("mode") == "http" and apply_link is not None and not template_is_example
+
+    def button(label: str) -> dict[str, Any]:
+        return {"actions": [applylink.action(apply_link(listing), label)]} if can_send and apply_link else {}
+
+    if result.score < min_score and not approved:
         log("low_score", score=result.score, reason=result.reason)
         if notify_cfg.get("on_low_score", True) and result.score >= int(search.get("notify_min_score") or 0):
             push(f"Lav score {result.score}: {title}", f"{_facts(listing)}\n\n{result.reason}{flags}",
-                 click=url, tags=["thumbsdown"], priority=2)
+                 click=url, tags=["thumbsdown"], priority=2, **button("Søg alligevel"))
         return Outcome("low_score", reasons=[result.reason], timings=timings, **score_kw)
 
     try:
@@ -179,8 +191,11 @@ def process(
     if len(message.templates_from(template)) > 1:
         header += f"\nTekst: {chosen['name']}"
     example_note = "\n⚠ Eksempeltekst: sæt MESSAGE_MD med din egen tekst." if template_is_example else ""
-
-    submit_cfg = source_cfg.get("submit") or {}
+    if approved and template_is_example:
+        log("stopped", score=result.score, reason="eksempeltekst: sendes aldrig")
+        push(f"Stoppet: {title}", f"{header}\n\nDer er ikke sendt noget: din ansøgningstekst er stadig eksempelteksten.",
+             click=url, tags=["stop_sign"], priority=4)
+        return Outcome("stopped", reasons=["eksempeltekst"], timings=timings, **score_kw)
     if submit_cfg.get("mode") == "llm":
         # Unknown form: the LLM proposes a field mapping. Always dry-run, whatever `live` says.
         from .submit import fallback_agent
@@ -233,8 +248,9 @@ def process(
         log("dry_run", score=result.score, reason=result.reason,
             data={"flow": prepared.flow, "summary": prepared.summary})
         push(f"Match {result.score}: {title}",
-             f"{header}\n\n--- Ville sende ---\n{plan}\n\nDry-run: intet er sendt.{example_note}",
-             click=url, tags=["house"], priority=4)
+             f"{header}\n\n--- Ville sende ---\n{plan}\n\nDry-run: intet er sendt."
+             f"{' Tryk Send ansøgning for at sende den nu.' if can_send else ''}{example_note}",
+             click=url, tags=["house"], priority=4, **button("Send ansøgning"))
         timings["notified"] = now().isoformat()
         return Outcome("dry_run", reasons=[result.reason], timings=timings, **score_kw)
 
@@ -388,6 +404,11 @@ def main(argv: list[str] | None = None) -> int:
     else:
         profile, template, is_example, source_cfg = config.resolve(store.config() if store else None, listing["source"])
         live = is_live(profile, listing["source"], os.environ.get("DRY_RUN"))
+        kwargs["apply_link"] = applylink.maker(os.environ.get("WORKER_URL"), os.environ.get("AGENT_TOKEN"))
+        # The user tapped "Send ansøgning": send this one listing, unless the Worker forces dry runs.
+        if str(os.environ.get("SEND_NOW") or "").strip().lower() == "true":
+            kwargs["approved"] = True
+            live = str(os.environ.get("DRY_RUN") or "").strip().lower() != "true"
     outcome = process(listing, profile, template, is_example, source_cfg, store=store, live=live, **kwargs)
 
     t = outcome.timings

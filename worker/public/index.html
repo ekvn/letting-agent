@@ -66,12 +66,14 @@
         <button role="tab" data-view="insights" aria-selected="false">Indsigt</button>
       </div>
       <div id="apps-board" class="stack">
-        <div class="card"><h2>Kommende fremvisninger</h2><div id="viewings"></div></div>
+        <div class="card"><h2>Kommende fremvisninger</h2><div id="viewings"></div>
+          <div class="actions" style="margin-top:12px"><button class="btn" type="button" id="found-home" data-ro-ok>Jeg har fundet en bolig</button></div></div>
         <div class="board" id="board"></div>
       </div>
       <div id="apps-insights" class="stack" hidden>
         <div class="kpis" id="kpis"></div>
         <p class="kpi-more muted" id="kpi-more"></p>
+        <div class="card"><h2>Svar fra udlejere</h2><div id="replies"></div></div>
         <div class="card"><h2>Hjemmesider</h2><ul class="source-list" id="source-chips"></ul></div>
         <div class="grid charts">
           <div class="card"><h2>Pr. uge</h2><div class="chart-box"><canvas id="chart-weekly" role="img"></canvas></div></div>

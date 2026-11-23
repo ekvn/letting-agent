@@ -2,6 +2,7 @@ import { LANDLORD_STATUSES, setLandlordStatus, upcomingViewings } from "./api";
 import { DEMO_SUGGEST_DELAY_MS, demoSuggestion, demoTest, isDemoUrl } from "./demo";
 import { dispatchWorkflow } from "./github";
 import { push } from "./notify";
+import { startSendNow } from "./sendnow";
 import { activeListings, Budget, place, postcodePlace, reverse, type MapListing } from "./geo";
 import { envFor, modeFrom, type Mode } from "./mode";
 import { ensureTestProfile, runChecks, startTestRun, testRunStatus } from "./sandbox";
@@ -84,7 +85,10 @@ export async function overview(env: Env, mode: Mode = "live") {
               score, reason, submitted_at, landlord_status, landlord_status_at, updated_at, image, available_from, starred, dismissed,
               (SELECT json_extract(e.data, '$.seconds') FROM events e
                 WHERE e.source = listings.source AND e.listing_id = listings.id AND e.kind = listings.outcome
-                ORDER BY e.seq DESC LIMIT 1) AS seconds
+                ORDER BY e.seq DESC LIMIT 1) AS seconds,
+              (SELECT json_extract(e.data, '$.template') FROM events e
+                WHERE e.source = listings.source AND e.listing_id = listings.id AND json_extract(e.data, '$.template') IS NOT NULL
+                ORDER BY e.seq DESC LIMIT 1) AS template
        FROM listings ORDER BY updated_at DESC LIMIT 300`,
     ).all(),
     env.DB.prepare(
@@ -219,6 +223,14 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
       return json({ error: `status skal være en af ${LANDLORD_STATUSES.join(", ")} eller null` }, 400);
     }
     return json({ ok: await setLandlordStatus(env, b.source, b.id, b.status ?? null, now) });
+  }
+
+  if (path === "/apply-now" && request.method === "POST") {
+    if (mode !== "live") return json({ ok: false, errors: ["kun i Live-tilstand"] }, 403);
+    const b = (await request.json()) as { source?: string; id?: string };
+    if (!b.source || !b.id) return json({ ok: false, errors: ["source og id skal angives"] }, 400);
+    const r = await startSendNow(env, b.source, b.id);
+    return json({ ok: r.ok, message: r.message, errors: r.ok ? undefined : [r.message] }, r.ok ? 200 : r.status);
   }
 
   if (path === "/listings/mark" && request.method === "POST") {

@@ -31,6 +31,11 @@ on:
         required: false
         default: "false"
         type: string
+      send_now:
+        description: '"true" = the user tapped "Send ansøgning" for this listing (from the push or the dashboard)'
+        required: false
+        default: "false"
+        type: string
 
 # One run per listing at a time; a second dispatch for the same listing waits.
 concurrency:
@@ -72,3 +77,4 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run == 'false' && 'false' || 'true' }}
           BOLIG_MODE: ${{ inputs.mode || 'live' }}
           BOLIG_MOCK: ${{ inputs.mock == 'true' && 'true' || 'false' }}
+          SEND_NOW: ${{ inputs.send_now == 'true' && 'true' || 'false' }}

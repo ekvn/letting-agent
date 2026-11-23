@@ -189,6 +189,7 @@ document.querySelectorAll("#feed-view [data-view]").forEach((b) => b.addEventLis
   if (feedView === "map") showMap("map-feed");
 }));
 
+$("found-home").addEventListener("click", () => openFoundHome());
 let appsView = "board";
 document.querySelectorAll("#apps-view [data-view]").forEach((b) => b.addEventListener("click", () => {
   appsView = b.dataset.view;
@@ -271,6 +272,21 @@ function renderKpis(o) {
   }));
 }
 
+/** One viewing as an .ics file: opens in the phone's or computer's calendar. */
+function downloadIcs(v) {
+  const utc = (d) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const esc = (t) => String(t || "").replace(/\\/g, "\\\\").replace(/[,;]/g, (c) => `\\${c}`).replace(/\n/g, "\\n");
+  const start = new Date(v.viewing_at), end = new Date(start.getTime() + 30 * 60_000);
+  const where = v.address || v.title || v.listing_id;
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Lejebolig agent//DA", "CALSCALE:GREGORIAN", "BEGIN:VEVENT",
+    `UID:${esc(`${v.source}-${v.listing_id}-${utc(start)}`)}@lejebolig-agent`, `DTSTAMP:${utc(new Date())}`, `DTSTART:${utc(start)}`, `DTEND:${utc(end)}`,
+    `SUMMARY:${esc(`${tr("Fremvisning")}: ${where}`)}`, `LOCATION:${esc(where)}`, v.url ? `URL:${esc(v.url)}` : null,
+    "END:VEVENT", "END:VCALENDAR"].filter(Boolean).join("\r\n");
+  const a = el("a", { href: URL.createObjectURL(new Blob([ics], { type: "text/calendar" })), download: `fremvisning-${start.toISOString().slice(0, 10)}.ics` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}
+
 function renderViewings(o) {
   const rows = o.viewings || [];
   $("viewings").replaceChildren(rows.length
@@ -278,7 +294,8 @@ function renderViewings(o) {
         el("td", { class: "nowrap" }, new Date(v.viewing_at).toLocaleString(LOCALE, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })),
         el("td", { translate: "no" }, v.url ? el("a", { href: v.url, target: "_blank", rel: "noopener" }, v.address || v.title || v.listing_id) : v.listing_id),
         el("td", { class: "muted hide-sm", translate: "no" }, v.source),
-        el("td", {}, v.status === "sent" ? el("span", { class: "badge ok" }, "booket") : el("span", { class: "badge warn" }, "sendes")))))
+        el("td", {}, v.status === "sent" ? el("span", { class: "badge ok" }, "booket") : el("span", { class: "badge warn" }, "sendes")),
+        el("td", {}, el("button", { class: "btn small", type: "button", "data-ro-ok": true, onclick: () => downloadIcs(v), title: "Tilføj til kalender" }, icon("calendar"), "Kalender")))))
     : el("p", { class: "muted" }, "Ingen bookede fremvisninger."));
 }
 
@@ -337,6 +354,31 @@ function renderCharts(o) {
 function outcomeBadge(outcome) {
   const [label, cls] = OUTCOME[outcome] || [outcome || "–", "muted"];
   return el("span", { class: `badge ${cls}` }, label);
+}
+
+/** How landlords answered: per website and per application text, from the answers you record. */
+function renderReplies(o) {
+  const applied = o.listings.filter((l) => l.outcome === "submitted" || l.landlord_status);
+  const row = (name, rows) => {
+    const n = (st) => rows.filter((l) => st.includes(l.landlord_status)).length;
+    const answered = n(["viewing", "offer", "rejected", "declined"]);
+    return el("tr", {}, el("td", { translate: "no" }, name), el("td", { class: "num" }, String(rows.length)),
+      el("td", { class: "num" }, String(n(["viewing", "offer", "declined"]))), el("td", { class: "num" }, String(n(["rejected"]))),
+      el("td", { class: "num" }, String(rows.length - answered)), el("td", { class: "num" }, rows.length ? `${Math.round((answered / rows.length) * 100)} %` : "–"));
+  };
+  const table = (title, key) => {
+    const groups = {};
+    for (const l of applied) (groups[key(l) || "–"] ??= []).push(l);
+    const names = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length);
+    return el("div", {}, el("h3", { class: "small muted", style: "margin:12px 0 4px" }, title),
+      el("div", { class: "table-wrap" }, el("table", {}, el("tr", {}, ...["", "Søgt", "Fremvisning eller tilbud", "Afslag", "Intet svar", "Svarprocent"].map((h, i) => el("th", { class: i ? "num" : null }, h))),
+        ...names.map((nm) => row(nm, groups[nm])))));
+  };
+  const sourceName = Object.fromEntries(o.active.map((a) => [a.source, a.landlord]));
+  $("replies").replaceChildren(applied.length
+    ? el("div", {}, el("p", { class: "muted small", style: "margin:0" }, "Bygger på de svar, du registrerer på boligerne. Afslag og fremvisninger tæller som svar."),
+      table("Pr. hjemmeside", (l) => sourceName[l.source] || l.source), table("Pr. ansøgningstekst", (l) => l.template))
+    : el("p", { class: "muted" }, "Ingen ansøgninger endnu."));
 }
 
 function renderEvents(o) {
@@ -453,7 +495,8 @@ function renderNeeds(o) {
     ...soon.map((v) => el("li", {}, icon("calendar"), el("div", { class: "what" },
       el("strong", { translate: "no" }, v.address || v.title || v.listing_id),
       el("span", { class: "muted" }, `Fremvisning ${new Date(v.viewing_at).toLocaleString(LOCALE, { weekday: "long", hour: "2-digit", minute: "2-digit" })}`)),
-      v.url ? el("a", { class: "btn small", href: v.url, target: "_blank", rel: "noopener" }, "Åbn annoncen") : null)),
+      v.url ? el("a", { class: "btn small", href: v.url, target: "_blank", rel: "noopener" }, "Åbn annoncen") : null,
+      el("button", { class: "btn small", type: "button", "data-ro-ok": true, onclick: () => downloadIcs(v) }, "Tilføj til kalender"))),
     ...apply.slice(0, 6).map((l) => el("li", {}, icon("alert"), el("div", { class: "what" },
       el("strong", { translate: "no" }, l.title || l.address || l.id),
       el("span", { class: "muted" }, l.outcome === "match" ? "Søg selv: hjemmesiden sender ikke automatisk" : l.outcome === "stopped" ? "Søg selv: agenten stoppede (fx captcha)" : "Søg selv: afsendelsen fejlede")),
@@ -610,6 +653,7 @@ async function openListing(l) {
     READONLY ? null : field("Udlejers svar", statusSelect(l)),
     el("div", {}, el("h3", { class: "small muted", style: "margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em" }, "Forløb"), timeline),
   ], [el("a", { class: "btn primary", href: l.url, target: "_blank", rel: "noopener" }, icon("ext"), "Åbn annoncen"),
+    canSendNow(l) ? el("button", { class: "btn", type: "button", onclick: () => sendNow(l) }, "Send ansøgning nu") : null,
     READONLY ? null : el("button", { class: "btn", type: "button", "aria-pressed": String(!!l.starred), onclick: () => { sheet.close(); markListing(l, { starred: !l.starred }); } }, l.starred ? "★ Fjern stjerne" : "☆ Stjernemarkér"),
     READONLY ? null : el("button", { class: "btn", type: "button", onclick: () => { sheet.close(); markListing(l, { dismissed: !l.dismissed }); } }, l.dismissed ? "Vis igen" : "Skjul"),
     el("button", { class: "btn", type: "button", "data-ro-ok": true, onclick: () => sheet.close() }, "Luk")].filter(Boolean), { titleNoTr: true });
@@ -641,6 +685,46 @@ async function openListing(l) {
   } catch (e) {
     timeline.replaceChildren(el("li", { class: "errors" }, `Kunne ikke hente forløbet: ${e.message}`));
   }
+}
+
+/** The user approves one listing that the agent did not send (dry run or a low score). Same path as the push button. */
+function canSendNow(l) {
+  if (READONLY || MODE !== "live" || l.submitted_at || !["dry_run", "low_score"].includes(l.outcome)) return false;
+  const src = state.settings && currentSources().find((x) => x.name === l.source);
+  return !!src && src.submit?.mode === "http" && !submitProblem(src);
+}
+async function sendNow(l) {
+  if (!(await ask("Agenten sender din egen ansøgningstekst til denne bolig nu, også selvom prøvekørsel er slået til. Den tjekker annoncesiden igen først og stopper ved captcha eller en ændret formular.",
+    { ok: "Send ansøgning", title: "Send ansøgning nu?" }))) return;
+  try {
+    const r = await api("/apply-now", { method: "POST", body: { source: l.source, id: l.id } });
+    toast(r.ok ? "Agenten sender ansøgningen nu. Du får en push, når den er sendt." : (r.errors || [r.message]).join("; "));
+  } catch (e) { toast(`Kunne ikke starte: ${e.message}`); }
+}
+
+/** "Jeg har fundet en bolig": turn the agent off and list what is still open, so you can withdraw. */
+function openFoundHome() {
+  const o = state.overview;
+  if (!o) return;
+  const open = o.listings.filter((l) => l.landlord_status === "viewing" || l.landlord_status === "offer" || l.landlord_status === "applied_manually"
+    || (l.outcome === "submitted" && !l.landlord_status));
+  const viewings = o.viewings || [];
+  openSheet("Tillykke med boligen!", [
+    el("p", { style: "margin:0" }, "Slå agenten fra, så den ikke søger flere boliger. Den trækker ikke selv ansøgninger tilbage, så meld fra hos udlejerne via linkene herunder."),
+    viewings.length ? el("div", {}, el("h3", { class: "small muted", style: "margin:0 0 6px" }, "Kommende fremvisninger"),
+      el("ul", { class: "plain-list" }, ...viewings.map((v) => el("li", {}, el("span", { translate: "no" }, `${when(v.viewing_at)} · ${v.address || v.title || v.listing_id}`),
+        v.url ? el("a", { href: v.url, target: "_blank", rel: "noopener" }, " Åbn") : null)))) : null,
+    el("div", {}, el("h3", { class: "small muted", style: "margin:0 0 6px" }, `Åbne ansøgninger (${open.length})`),
+      open.length ? el("ul", { class: "plain-list" }, ...open.map((l) => el("li", {}, el("span", { translate: "no" }, l.title || l.address || l.id), " ",
+        el("span", { class: "badge" }, LANDLORD[l.landlord_status] || "Søgt"), " ", el("a", { href: l.url, target: "_blank", rel: "noopener" }, "Åbn"))))
+        : el("p", { class: "muted", style: "margin:0" }, "Ingen åbne ansøgninger.")),
+  ], [
+    el("button", { class: "btn", type: "button", "data-ro-ok": true, onclick: () => sheet.close() }, "Ikke nu"),
+    o.enabled && !READONLY ? el("button", { class: "btn primary", type: "button", onclick: async () => {
+      try { await api("/switch", { method: "POST", body: { enabled: false } }); } catch (e) { toast(`Kunne ikke gemme: ${e.message}`); return; }
+      sheet.close(); toast("Agenten er slået fra. Held og lykke med flytningen!"); load().catch(showLoadError);
+    } }, "Slå agenten fra") : null,
+  ].filter(Boolean));
 }
 
 // ---------------------------------------------------------------- applications board
@@ -866,11 +950,38 @@ function hardMatch(sx, l) {
 }
 
 let criteriaZip = null;
+/** "Det gik du glip af": slightly looser criteria and how many more listings they would have matched in the last 4 weeks. */
+function looserCriteria(sx, country) {
+  const v = [];
+  if (sx.max_total_rent) for (const add of [500, 1000]) v.push([`+${add} kr. i maks. husleje`, { max_total_rent: sx.max_total_rent + add }]);
+  if (sx.max_rent) v.push(["+500 kr. i maks. husleje uden aconto", { max_rent: sx.max_rent + 500 }]);
+  if (sx.min_m2) for (const less of [5, 10]) if (sx.min_m2 - less > 0) v.push([`${less} m² mindre`, { min_m2: sx.min_m2 - less }]);
+  if (sx.min_rooms > 1) v.push(["Ét værelse mindre", { min_rooms: sx.min_rooms - 1 }]);
+  if (sx.max_rooms) v.push(["Ét værelse mere", { max_rooms: sx.max_rooms + 1 }]);
+  if ((!country || country === "dk") && sx.zip_codes?.length) {
+    for (const [name, zip] of DK_AREAS) if (!sx.zip_codes.includes(zip)) v.push([`Tag ${name} med`, { zip_codes: [...sx.zip_codes, zip] }]);
+  }
+  const base = weekly((l) => hardMatch(sx, l)).hits;
+  return v.map(([label, patch]) => ({ label, patch, extra: weekly((l) => hardMatch({ ...sx, ...patch }, l)).hits - base }))
+    .filter((x) => x.extra > 0).sort((a, b) => b.extra - a.extra).slice(0, 3);
+}
+function drawMissed(box, sx, form, country) {
+  const ideas = looserCriteria(sx, country);
+  box.replaceChildren(...(ideas.length ? [el("p", { class: "small muted", style: "margin:0 0 6px" }, "Det gik du glip af de sidste 4 uger"),
+    el("ul", { class: "missed-list" }, ...ideas.map((x) => el("li", {}, el("span", {}, x.label, ": ", el("strong", {}, plural(x.extra, "bolig mere", "boliger mere"))),
+      READONLY ? null : el("button", { class: "btn small", type: "button", onclick: () => {
+        for (const [k, val] of Object.entries(x.patch)) { const inp = form.elements[k]; if (inp) inp.value = Array.isArray(val) ? val.join(", ") : val; }
+        form.elements.zip_codes.dispatchEvent(new Event("input", { bubbles: true }));
+        toast("Prøvet i formularen. Husk at gemme.");
+      } }, "Prøv"))))] : []));
+}
+
 function renderCriteria() {
   const p = currentProfile(), s = p.search || {}, lim = p.limits || {};
   const errBox = el("p", { class: "errors full" });
   const zipInput = el("input", { name: "zip_codes", value: (s.zip_codes || []).join(", ") });
   const estimate = el("p", { class: "estimate full notice", style: "border-left-color:var(--accent);margin:0" });
+  const missed = el("div", { class: "full missed" });
   criteriaZip = zipInput;
   const f = el("form", { class: "settings" },
     el("div", { class: "full" }, el("p", { class: "small muted", style: "margin:0 0 6px" }, "Bydele (tryk for at vælge)"), areaChips(zipInput, p.country, () => updateEstimate())),
@@ -884,6 +995,7 @@ function renderCriteria() {
     field("Maks. husleje uden aconto (kr./md., valgfri)", el("input", { name: "max_rent", type: "number", min: 0, value: s.max_rent ?? "" })),
     field("Maks. ansøgninger pr. døgn", el("input", { name: "max_submissions_per_day", type: "number", min: 0, value: lim.max_submissions_per_day ?? 5 })),
     estimate,
+    missed,
     errBox,
     el("div", { class: "actions full" }, el("button", { class: "btn primary", type: "submit" }, "Gem kriterier")),
   );
@@ -892,6 +1004,7 @@ function renderCriteria() {
     const sx = { zip_codes: list(d.zip_codes), areas: list(d.areas) };
     for (const k of ["min_m2", "max_m2", "min_rooms", "max_rooms", "max_total_rent", "max_rent"]) sx[k] = num(d[k]) ?? null;
     estimate.textContent = tr(estimateText(weekly((l) => hardMatch(sx, l)), "boliger har passet"));
+    drawMissed(missed, sx, f, p.country);
   }
   f.addEventListener("input", updateEstimate);
   updateEstimate();
@@ -2226,7 +2339,7 @@ async function load() {
   $("enabled").checked = o.enabled;
   $("enabled-label").textContent = tr(o.enabled ? "Aktiv" : "Slået fra");
   renderStatus(o); renderNeeds(o); renderFeed(); renderBoard(o);
-  renderKpis(o); renderViewings(o); renderEvents(o);
+  renderKpis(o); renderViewings(o); renderEvents(o); renderReplies(o);
   if (!$("apps-insights").hidden && !$("tab-applications").hidden) {
     if (window.Chart) renderCharts(o); else window.addEventListener("load", () => renderCharts(o), { once: true });
   }

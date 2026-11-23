@@ -1,3 +1,4 @@
+import { startSendNow, verifyApplyLink } from "./sendnow";
 import { envFor, modeFrom, type Mode } from "./mode";
 import { getSetting, isSettingKey, loadSources, putSetting, VALIDATORS } from "./settings";
 import { testSource } from "./sourcetest";
@@ -191,6 +192,14 @@ function whenOf(body: Record<string, unknown>, now: Date): Date {
 export async function handleApi(request: Request, liveEnv: Env, now = new Date()): Promise<Response | null> {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/")) return null;
+  // The push button "Send ansøgning": authorised by its signed, expiring link, not the bearer token.
+  const applyNow = url.pathname.match(/^\/api\/apply-now\/([A-Za-z0-9_.-]{20,600})$/);
+  if (applyNow && request.method === "POST") {
+    const who = await verifyApplyLink(liveEnv.AGENT_TOKEN, applyNow[1], now);
+    if (typeof who === "string") return json({ ok: false, error: who }, 403);
+    const r = await startSendNow(liveEnv, who.source, who.id);
+    return json({ ok: r.ok, message: r.message }, r.status);
+  }
   if (!authorized(request, liveEnv)) return json({ error: "unauthorized" }, 401);
   const mode: Mode = modeFrom(request);
   let env: Env;

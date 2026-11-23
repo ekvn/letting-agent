@@ -18,6 +18,7 @@ def push(
     click: str | None = None,
     tags: list[str] | None = None,
     priority: int = 3,
+    actions: list[dict[str, Any]] | None = None,
 ) -> None:
     topic = os.environ.get("NTFY_TOPIC")
     payload: dict[str, Any] = {"topic": topic, "title": title, "message": message, "priority": priority}
@@ -25,6 +26,8 @@ def push(
         payload["click"] = click
     if tags:
         payload["tags"] = tags
+    if actions:
+        payload["actions"] = actions  # e.g. the "Send ansøgning" button (agent/applylink.py)
     if not topic:
         print(f"[push skipped, no NTFY_TOPIC]\n{title}\n{message}\n")
         return
