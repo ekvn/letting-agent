@@ -1,5 +1,6 @@
 import { extractListings } from "./adapters";
 import { readPrices, type DetailConfig } from "./detail";
+import { getSetting, loadSources } from "./settings";
 import type { Env, Listing, SourceConfig } from "./types";
 
 /**
@@ -240,14 +241,59 @@ export async function readListingPage(env: Env, source: string, id: string, list
   return { rent, utilities, ok: !!ok };
 }
 
-/** True when `url` is on the same site as the source's list page, so the price route cannot be used to fetch anything else. */
-export function sameSite(url: string, source: SourceConfig): boolean {
-  try {
-    const host = (u: string) => new URL(u).hostname.replace(/^www\./, "");
-    const u = new URL(url);
-    return (u.protocol === "https:" || u.protocol === "http:") && host(url) === host(source.discover.url);
-  } catch {
-    return false;
-  }
+// ---------------------------------------------------------------- snapshot and background fill
+/** The cron's background fill (wrangler.jsonc). Not a polling schedule for sources: gen-sources leaves it out of CRONS. */
+export const BACKFILL_CRON = "*/2 * * * *";
+
+const toMapListing = (l: Listing): MapListing => ({ source: l.source, landlord: l.landlord, id: l.id, url: l.url, title: l.title, address: l.address,
+  zip: l.zip, city: l.city, rent: l.rent, m2: l.m2, rooms: l.rooms, image: l.images[0] ?? null });
+
+async function sha1(text: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Called by the cron after it has read a list page: keeps the open listings for the map, writing only when they changed. */
+export async function saveSnapshot(env: Env, source: string, listings: Listing[], now: Date): Promise<boolean> {
+  const open = listings.filter((l) => l.open).map(toMapListing).sort((a, b) => a.id.localeCompare(b.id));
+  const json = JSON.stringify(open);
+  const hash = await sha1(json);
+  const row = await env.DB.prepare("SELECT hash FROM active_snapshot WHERE source = ?1").bind(source).first<{ hash: string }>();
+  if (row?.hash === hash) return false;
+  await env.DB.prepare(
+    `INSERT INTO active_snapshot (source, hash, listings, at) VALUES (?1, ?2, ?3, ?4)
+     ON CONFLICT (source) DO UPDATE SET hash = excluded.hash, listings = excluded.listings, at = excluded.at`,
+  ).bind(source, hash, json, now.toISOString()).run();
+  return true;
+}
+
+/** The open listings of these sources from their snapshots; `missing` are sources the cron has not saved yet. */
+export async function snapshotListings(env: Env, sources: SourceConfig[]): Promise<{ listings: MapListing[]; missing: SourceConfig[] }> {
+  const rows = await env.DB.prepare("SELECT source, listings FROM active_snapshot").all<{ source: string; listings: string }>();
+  const bySource = new Map(rows.results.map((r) => [r.source, r.listings]));
+  const listings: MapListing[] = [];
+  const missing: SourceConfig[] = [];
+  for (const s of sources.filter((x) => x.enabled)) {
+    const saved = bySource.get(s.name);
+    if (saved === undefined) { missing.push(s); continue; }
+    for (const l of JSON.parse(saved) as MapListing[]) listings.push({ ...l, landlord: s.landlord || l.landlord });
+  }
+  return { listings, missing };
+}
+
+/**
+ * The background fill, on its own cron so it has its own CPU budget: reads one listing page for
+ * a missing price and places a few addresses. Over a few hours every open listing on the map has
+ * both, without anyone keeping the map open, and opening the map costs the landlords nothing.
+ */
+export async function backfill(env: Env, fetcher: typeof fetch = fetch, opts = { prices: 1, places: 3 }) {
+  if ((await env.STATE.get("ENABLED")) === "false") return { skipped: true, prices: 0, places: 0 };
+  const sources = await loadSources(env);
+  const { listings } = await snapshotListings(env, sources);
+  await withAgentFacts(env, listings);
+  const prices = (await fillPrices(env, listings, sources, new Budget(opts.prices), fetcher)).length;
+  const profile = (await getSetting<{ country?: string }>(env, "profile"))?.value;
+  const country = /^[a-z]{2}$/.test(profile?.country ?? "") ? profile!.country! : "dk";
+  const places = await place(env, listings, country, new Budget(opts.places), fetcher);
+  return { skipped: false, prices, places };
+}

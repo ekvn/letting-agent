@@ -82,7 +82,7 @@ An added site is fetched from the next minute, but nothing is sent until you tur
 - **Your text, never the LLM's**: the message comes from your templates with a few placeholders; the LLM never writes, edits or picks it.
 - **One tap is one listing**: the *Send ansøgning* button is the only way past dry run or the score threshold, and only for the one listing it names. Its link is signed with `AGENT_TOKEN` and expires after 12 hours, a second tap within 10 minutes does nothing, `FORCE_DRY_RUN` and the kill switch still win, and the example text is never sent. Anyone who can read your ntfy topic can press it, so keep the topic secret.
 - **Demo and test cannot touch real data**: each mode has its own database (see the dashboard section).
-- **Polite fetching**: one request per source per poll, a descriptive User-Agent, heavy pages polled every 5 minutes. Opening the map reads each list page once more (reused for 5 minutes), and listing addresses are placed with OpenStreetMap's Nominatim at most once a second, each address once (cached in D1). Each source's robots.txt was checked when its adapter was written (see `notes/`); check it again when you add a site.
+- **Polite fetching**: one request per source per poll, a descriptive User-Agent, heavy pages polled every 5 minutes. Opening the map sends no request to the landlords: it reads what the cron already saved. Missing prices and places are filled in by a background run every two minutes: one listing page and three addresses (OpenStreetMap's Nominatim, at most one a second), each looked up once and cached in D1. Each source's robots.txt was checked when its adapter was written (see `notes/`); check it again when you add a site.
 
 ## Cost
 

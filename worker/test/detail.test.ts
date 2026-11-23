@@ -6,7 +6,7 @@ import cityPage from "../../tests/fixtures/cityapartment/listing.html?raw";
 import heimPage from "../../tests/fixtures/heimstaden/listing.html?raw";
 import kerebyPage from "../../tests/fixtures/kereby/case.html?raw";
 import { parseNumber, readPrices, type DetailConfig } from "../src/detail";
-import { Budget, fillPrices, sameSite, type MapListing } from "../src/geo";
+import { Budget, fillPrices, type MapListing } from "../src/geo";
 import { CATALOG_SOURCES } from "../src/sources.generated";
 import type { Env } from "../src/types";
 
@@ -65,15 +65,8 @@ describe("filling in prices for the map", () => {
   });
 });
 
-describe("the price route only reads the website's own pages", () => {
+describe("prices without a budget", () => {
   const capital = CATALOG_SOURCES.find((s) => s.name === "capitalbolig")!;
-  it("accepts the same site and refuses others", () => {
-    expect(sameSite("https://capitalbolig.dk/bolig/x/", capital)).toBe(true);
-    expect(sameSite("https://www.capitalbolig.dk/bolig/x/", capital)).toBe(true);
-    expect(sameSite("https://evil.example/capitalbolig.dk", capital)).toBe(false);
-    expect(sameSite("file:///etc/passwd", capital)).toBe(false);
-    expect(sameSite("not a url", capital)).toBe(false);
-  });
   it("with no budget, nothing is fetched and everything waits", async () => {
     let calls = 0;
     const fetcher = (async () => { calls++; return new Response(""); }) as typeof fetch;

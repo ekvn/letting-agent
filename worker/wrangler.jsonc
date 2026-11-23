@@ -7,7 +7,8 @@
   "compatibility_date": "2026-11-01",
   "build": { "command": "node scripts/gen-sources.mjs" },
   // One invocation per trigger. Heavy pages use "*/5 * * * *" (discover.cron in the source YAML).
-  "triggers": { "crons": ["* * * * *", "*/5 * * * *"] },
+  // "*/2" is the map's background fill (src/geo.ts BACKFILL_CRON), not a polling schedule.
+  "triggers": { "crons": ["* * * * *", "*/5 * * * *", "*/2 * * * *"] },
   "kv_namespaces": [
     // Your own namespace: `npx wrangler kv namespace create STATE`, then paste its id here.
     { "binding": "STATE", "id": "903c04b1af454917a61d07bae26b06aa" }

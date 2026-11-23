@@ -333,6 +333,7 @@ const EN = {
   "Ikke opfyldt": "Not met",
   "Ukendt": "Unknown",
   "Liste": "List",
+  "Agenten læser én annonceside ad gangen i baggrunden, så udlejernes sider ikke belastes.": "The agent reads one listing page at a time in the background, so the landlords' sites are not loaded.",
   "Agenten sorterede den fra": "The agent filtered it out",
   "uden for dine områder": "outside your areas",
   "størrelse": "size",
@@ -505,7 +506,8 @@ const EN_PATTERNS = [
   [/^Åbne ansøgninger \((\d+)\)$/, "Open applications ($1)"],
   [/^Kunne ikke starte: (.*)$/s, "Could not start: $1"],
   [/^(\d+) passer måske$/, "$1 might match"],
-  [/^Henter priser for (\d+) mere fra annoncesiderne…$/, "Getting prices for $1 more from the listing pages…"],
+  [/^(\d+) priser hentes i baggrunden$/, "$1 prices are being read in the background"],
+  [/^(\d+) placeringer findes i baggrunden$/, "$1 places are being found in the background"],
 ];
 
 function tr(s) {

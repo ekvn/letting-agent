@@ -6,6 +6,7 @@ import { getSetting, loadSources } from "./settings";
 import { dispatch } from "./github";
 import { push } from "./notify";
 import { isQuiet, matchingRules, newListingPush, quietPriority, type NotifyPrefs } from "./notifyRules";
+import { backfill, BACKFILL_CRON, saveSnapshot } from "./geo";
 import { SOURCES } from "./sources.generated";
 import { diff, epochDay, type SourceState } from "./state";
 import type { Env, Listing, SourceConfig } from "./types";
@@ -59,6 +60,8 @@ export async function runSource(
   }
 
   if ((await env.STATE.get(failKey)) !== null) await env.STATE.delete(failKey);
+  // For the dashboard's map: the open listings, saved only when they change.
+  try { await saveSnapshot(env, source.name, listings, now); } catch (err) { console.error(`snapshot failed: ${err}`); }
 
   const prev = await env.STATE.get<SourceState>(stateKey, "json");
   const result = diff(prev, listings, epochDay(now));
@@ -166,6 +169,10 @@ export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil(
       (async () => {
+        if (controller.cron === BACKFILL_CRON) {
+          console.log(JSON.stringify({ backfill: await backfill(env) }));
+          return;
+        }
         const sources = sourcesForCron(controller.cron, await loadSources(env));
         await runAll(env, new Date(controller.scheduledTime), fetch, sources, controller.cron);
       })(),

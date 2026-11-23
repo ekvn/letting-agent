@@ -16,7 +16,8 @@ const outFile = join(here, "..", "src", "sources.generated.ts");
 // Cron expressions the Worker is triggered on (wrangler.jsonc). A source on any other
 // expression would never be polled, so fail the build instead.
 const wranglerText = readFileSync(join(here, "..", "wrangler.jsonc"), "utf8");
-const crons = JSON.parse(wranglerText.match(/"crons"\s*:\s*(\[[^\]]*\])/)[1]);
+// "*/2" is the map's background fill (src/geo.ts BACKFILL_CRON), not a schedule a source can poll on.
+const crons = JSON.parse(wranglerText.match(/"crons"\s*:\s*(\[[^\]]*\])/)[1]).filter((c) => c !== "*/2 * * * *");
 
 function load(dir) {
   if (!existsSync(dir)) return [];
