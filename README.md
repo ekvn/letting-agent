@@ -5,7 +5,7 @@
 
 ---
 
-Popular apartments in Copenhagen are often gone within hours. Letting Agent checks a handful of landlords every minute, filters new listings against your criteria, lets an LLM judge the softer wishes ("older building, high ceilings"), and then applies with **your own text** through the landlord's own form, or sends you a push notification with a link when it can't.
+Popular apartments in Copenhagen are often gone within hours. Letting Agent checks a handful of landlords every minute, filters new listings against your criteria, lets an LLM judge the softer wishes ("older building, high ceilings"), and then applies with **your own text** through the landlord's own form, or sends you a push notification when it can't, often with a button that sends the application with one tap. A dashboard that works on your phone shows every listing on cards and on a map, your applications on a board, and lets you change everything without touching a file.
 
 It is **not** a listing aggregator. It applies only to listings that match your criteria, at most a few per day, and it never works around captchas or logins.
 
@@ -14,20 +14,20 @@ It is **not** a listing aggregator. It applies only to listings that match your 
 <p align="center"><img src="docs/screenshots/banner.jpg" alt="Letting Agent: the dashboard on a computer and a phone" width="900"></p>
 
 <p align="center">
-  <img src="docs/screenshots/web-01-overview.jpg" alt="Overview with key figures, sources, upcoming viewings and a push notification" width="410">
-  <img src="docs/screenshots/web-02-listing-detail.jpg" alt="Listings: applied 56 seconds after the listing went up" width="410">
-  <img src="docs/screenshots/web-03-charts.jpg" alt="Charts: applications per week, score distribution, time from detection to application" width="410">
-  <img src="docs/screenshots/web-04-scoring.jpg" alt="LLM assessment: weighted wishes and what the LLM may see" width="410">
-  <img src="docs/screenshots/web-05-templates.jpg" alt="Your own application texts, chosen by rules" width="410">
+  <img src="docs/screenshots/web-01-overview.jpg" alt="Listings: status line, what needs you, and listing cards with price, score and result" width="410">
+  <img src="docs/screenshots/web-02-listing-detail.jpg" alt="A listing: the LLM's reason with a tick or cross per wish, the landlord's answer and the history" width="410">
+  <img src="docs/screenshots/web-03-map.jpg" alt="A map of the listings open on your websites; tap it to choose areas" width="410">
+  <img src="docs/screenshots/web-04-applications.jpg" alt="Applications: upcoming viewings and a board from applied to viewing, offer and rejection" width="410">
+  <img src="docs/screenshots/web-05-scoring.jpg" alt="LLM assessment: weighted wishes and what the LLM may see" width="410">
   <img src="docs/screenshots/web-06-catalog.jpg" alt="Choose your own websites from suggestions per country" width="410">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/mobile-01-overview.jpg" alt="On a phone: overview and a push notification" width="160">
-  <img src="docs/screenshots/mobile-02-listing-detail.jpg" alt="On a phone: listings" width="160">
-  <img src="docs/screenshots/mobile-03-scoring.jpg" alt="On a phone: weighted wishes" width="160">
-  <img src="docs/screenshots/mobile-04-templates.jpg" alt="On a phone: application texts" width="160">
-  <img src="docs/screenshots/mobile-05-catalog.jpg" alt="On a phone: suggested websites" width="160">
+  <img src="docs/screenshots/mobile-01-overview.jpg" alt="On a phone: listings and a push notification" width="160">
+  <img src="docs/screenshots/mobile-02-listing-detail.jpg" alt="On a phone: why a listing matches, wish by wish" width="160">
+  <img src="docs/screenshots/mobile-03-map.jpg" alt="On a phone: the map of open listings" width="160">
+  <img src="docs/screenshots/mobile-04-notify.jpg" alt="On a phone: notification rules for new listings" width="160">
+  <img src="docs/screenshots/mobile-05-templates.jpg" alt="On a phone: your own application texts" width="160">
 </p>
 
 <p align="center"><sub>All screenshots show the built-in demo mode with invented example data; landlords are shown as "Landlord A, B, C …".</sub></p>
@@ -42,13 +42,13 @@ It is **not** a listing aggregator. It applies only to listings that match your 
 1. **Detection** (`worker/`): a Cloudflare Worker polls each site you follow on a cron trigger, extracts listings with a declarative adapter (YAML/JSON), and compares them with the IDs it has already seen (KV). The first run for a source only records what is there.
 2. **Trigger**: each new open listing starts the `apply` workflow in GitHub Actions.
 3. **Hard filters** (`agent/filters.py`): area, size, rooms, total rent incl. utilities. No LLM involved; a failing rule ends the run.
-4. **LLM score** (`agent/scoring.py`): the listing is scored 0–100 against your soft wishes, each with a weight (must / important / nice / avoid). You choose which listing facts the LLM sees (description, address and floor, rent per m², year built, …), never your personal details. The LLM only returns a score, a short reason and red flags; its output never goes into a form field. At or above your send score it applies; between your push score and the send score you get a push and apply yourself.
+4. **LLM score** (`agent/scoring.py`): the listing is scored 0–100 against your soft wishes, each with a weight (must / important / nice / avoid). You choose which listing facts the LLM sees (description, address and floor, rent per m², year built, …), never your personal details. The LLM only returns a score, a short reason, red flags and, per wish, whether the listing meets it (shown as ✓/✗ in the dashboard); its output never goes into a form field. At or above your send score it applies; between your push score and the send score you get a push and apply yourself.
 5. **Submit** (`agent/submit/`): the landlord's form is read live and filled from your profile and your message text (one of your templates, picked by rules such as website, postcode or rooms). Before sending, the agent *claims* the listing in D1, which atomically enforces no duplicates, a daily limit, the kill switch, and (for viewings) no double-booked times.
 6. **Notify**: a push for every match, submission, skip with reason, error or captcha. Pushes contain listing facts, score and a summary of the request, never your application text or personal details (ntfy keeps messages for 12 hours).
 
 **Send with one tap.** When the agent could send but did not (dry run, the website not set to "Send for real", or a score below the threshold), the push gets a *Send ansøgning* button, and the listing in the dashboard a *Send application now* button. One tap approves that one listing: the agent sends your own text, with every other check still in place (`FORCE_DRY_RUN`, the kill switch, the daily limit, no duplicates, captcha and changed-form checks). The button calls the Worker with a signed link that names the listing and expires after 12 hours.
 
-**Notification rules.** In the dashboard's *Notifications* tab you can also get a "New listing" push the moment the Worker finds a listing, whether or not the agent applies. Each rule can limit by websites, postcodes or area names (e.g. `1800-2000` or "Frederiksberg"), rent, rooms and m², and a listing gives one push if it matches at least one active rule. An empty rule means every new listing. The same tab holds the pushes for filtered and low-score listings and a *Send test message* button.
+**Notification rules.** Under *Settings → Notifications* in the dashboard you can also get a "New listing" push the moment the Worker finds a listing, whether or not the agent applies. Each rule can limit by websites, postcodes or area names (e.g. `1800-2000` or "Frederiksberg"), rent, rooms and m², and a listing gives one push if it matches at least one active rule. An empty rule means every new listing. The same tab holds the pushes for filtered and low-score listings and a *Send test message* button.
 
 ## Choosing the sites you follow
 
@@ -80,8 +80,9 @@ An added site is fetched from the next minute, but nothing is sent until you tur
 - **Stops instead of guessing**: captcha, a changed form, an unknown screening question or missing profile data stop the run with a push and a link. The listing page is read and checked for a captcha right before every submission.
 - **Only complete setups can send**: "Send for real" is offered only for sources whose submit setup is complete (e.g. a form selector and at least one field), and the dashboard refuses to save an incomplete one. A broken adapter ends in a push, never a silent crash.
 - **Your text, never the LLM's**: the message comes from your templates with a few placeholders; the LLM never writes, edits or picks it.
+- **One tap is one listing**: the *Send ansøgning* button is the only way past dry run or the score threshold, and only for the one listing it names. Its link is signed with `AGENT_TOKEN` and expires after 12 hours, a second tap within 10 minutes does nothing, `FORCE_DRY_RUN` and the kill switch still win, and the example text is never sent. Anyone who can read your ntfy topic can press it, so keep the topic secret.
 - **Demo and test cannot touch real data**: each mode has its own database (see the dashboard section).
-- **Polite fetching**: one request per source per poll, a descriptive User-Agent, heavy pages polled every 5 minutes. Each source's robots.txt was checked when its adapter was written (see `notes/`); check it again when you add a site.
+- **Polite fetching**: one request per source per poll, a descriptive User-Agent, heavy pages polled every 5 minutes. Opening the map reads each list page once more (reused for 5 minutes), and listing addresses are placed with OpenStreetMap's Nominatim at most once a second, each address once (cached in D1). Each source's robots.txt was checked when its adapter was written (see `notes/`); check it again when you add a site.
 
 ## Cost
 
@@ -93,6 +94,7 @@ Everything runs on free tiers. The only possible paid part is the LLM, and Gemin
 | GitHub Actions | filters, scoring, submitting | unlimited for public repos, 2,000 min/month for private |
 | Gemini API | scoring | free tier; Claude is supported via `LLM_PROVIDER=claude` |
 | ntfy.sh | push notifications | free, no account needed |
+| OpenStreetMap | the dashboard's map (tiles) and placing addresses (Nominatim) | free within their usage policies; light use only |
 
 ## Setup
 

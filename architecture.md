@@ -52,10 +52,15 @@ If the page has a captcha, the agent always stops before sending and pushes a li
 ### 5. Notification
 A push for: sent, skipped (with reason), error, captcha. Pushes contain listing facts, score and a summary of the request, never the application text or personal details.
 
+**Send with one tap.** When the agent could send but did not (dry run, no "Send for real", or a score below `min_score`) and the source has `submit.mode: http`, the push carries an ntfy `http` action: *Send ansøgning* (or *Søg alligevel* for a low score). The agent signs the link (`agent/applylink.py`: base64url JSON `{s, i, e}` + HMAC-SHA256 keyed with `AGENT_TOKEN`, valid 12 hours). `POST /api/apply-now/<token>` is the one `/api/*` route without the bearer token: the Worker checks the signature and expiry (`worker/src/sendnow.ts`), refuses with `FORCE_DRY_RUN`, the kill switch off, or a listing already applied for, takes a 10-minute KV lock, rebuilds the listing from D1 and starts `apply.yml` with `send_now=true`. The agent then runs with `approved=True`: the score threshold and dry run are skipped for this listing only, everything else (claim, daily limit, captcha and form checks) is unchanged, and the example text is never sent. The dashboard's *Send application now* uses the same function (`POST /ui/api/apply-now`, live mode, signed in).
+
 **New-listing pushes (Worker).** Before it dispatches a new listing, the Worker checks the profile's `notify.rules` (`worker/src/notifyRules.ts`) and sends a "Ny bolig" push if at least one enabled rule matches. A rule can limit by `sources`, `zip_codes` / `areas` (the area passes if either matches), and min/max `rent`, `rooms` and `m2`; an empty rule matches every new listing, and a missing value (e.g. rent only on the listing page) passes. Values come from the list page, so rent is without utilities. A KV key `notified:<source>:<id>` (14 days) makes sure a listing gives one push, also when a failed dispatch is retried. `notify.quiet_hours` lowers every push in the window to priority 2 (no sound), and `notify.on_submitted`, `on_skipped` and `on_site_errors` turn those pushes off; the rest always go out (`agent/notify.py: with_preferences`). These pushes come in addition to the agent's own pushes, and the kill switch, first-run seeding and the burst guard stop them as well.
 
 ## Storage and dashboard
 - **Cloudflare D1** (SQLite, free plan) is the shared source of truth for applications and settings. KV holds the Worker's "seen" lists, failure counters and the kill switch.
+  - `listings` also holds what the dashboard shows: the first photo (`image`), `available_from`, and the user's marks `starred` and `dismissed`. The per-wish results (✓/✗) are in the scored event's `data.wishes`.
+  - `heartbeat` (one row per cron trigger) is written by every scheduled run, for "last checked" in the dashboard.
+  - `geocode` caches place look-ups for the map (`worker/src/geo.ts`): an address or a postcode → lat/lon, looked up with OpenStreetMap's Nominatim (identifying User-Agent, at most one request a second, a few per dashboard request, "not found" retried after 30 days).
 - The Worker has a small API (protected by `AGENT_TOKEN`, a secret shared between the Worker and Actions):
   - `GET /api/config`: profile, text(s) and sources from D1.
   - `GET /api/viewings`: booked viewing times (so viewings never clash).
@@ -66,6 +71,9 @@ A push for: sent, skipped (with reason), error, captcha. Pushes contain listing 
   - Demo/test only (403 in live): `PUT /api/settings/<key>`, `POST /api/listing-status`, `POST /api/demo/reset`, `POST /api/demo/state`.
 - The agent never sends for real without an approved `claim`. A dry run does not need the storage.
 - **Dashboard (optional):** the same Worker serves a protected site at `https://<worker>.<account>.workers.dev` (files in `worker/public/`, data from `/ui/api/*`). Turned on by setting `DASHBOARD_PASSWORD`; otherwise only the API and ntfy are active.
+- **Dashboard sections:** Listings (status line, "needs you", listing cards to star or hide, a map of the open listings), Applications (a board from applied to viewing, offer and rejection, viewings as .ics, "I have found a home", insights with charts and response rates), Criteria (a map to choose areas, the hard requirements with an estimate and "what you missed", the LLM assessment) and Settings (applicant, application text, websites, notifications, change log, general). A five-step setup guide opens on a new installation. It is a PWA (manifest and icons), so it can be added to a phone's home screen.
+  - `GET /ui/api/active`: the listings open on the followed websites right now, read from their list pages (reused for 5 minutes) and placed on the map. Demo and test use their own listings, placed by postcode only.
+  - `GET /ui/api/geo/reverse` and `/geo/zip`: the postcode at a point the user taps, and postcode centres for the chosen areas.
 - **Configuration in the dashboard:** criteria, LLM assessment, notification rules, application texts, applicant details and websites.
   - D1 table `settings` (key, JSON value, version, changed by/when) + `settings_history` for rollback.
   - The Worker reads sources from D1. `config/sources/*.yaml` (your own, empty in the repository) is the default until sources are saved in the dashboard.
@@ -75,7 +83,7 @@ A push for: sent, skipped (with reason), error, captcha. Pushes contain listing 
 - **Modes (Live / Demo / Test):** the `X-Bolig-Mode` header selects storage (`worker/src/mode.ts`): live = `DB` + KV, demo = `DEMO_DB` + KV prefix `demo:`, test = `TEST_DB` + `test:`. Demo and test therefore cannot touch real data; cron always runs live.
   - Demo: `agent/demo.py` (`demo.yml`) runs invented listings through the real `run.process` with fake landlord pages. `/demo` is a public, read-only version without sign-in.
   - Test (System check, `worker/src/sandbox.ts`): Worker checks and a whole run through `apply.yml` with `mode=test` against the Worker's own sandbox (`/sandbox/<id>/…`). The agent refuses every address outside the sandbox and uses only the test database's synthetic profile. Mock or real integrations (Gemini + `[TEST]` push).
-- **Language:** the dashboard is written in Danish; `worker/public/i18n.js` translates it to English (DA/EN in the header). Listing data and the user's own text are not translated. Name: Lejebolig agent (Danish) / Letting Agent (English).
+- **Language:** the dashboard is written in Danish; `worker/public/i18n.js` translates it to English (DA/EN under Settings → General and on the login page). Listing data and the user's own text are not translated. Name: Lejebolig agent (Danish) / Letting Agent (English).
 
 ## Adapter format
 See `config/catalog/dk/*.yaml`. Each file has:

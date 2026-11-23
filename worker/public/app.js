@@ -638,7 +638,7 @@ function renderFeed() {
 async function openListing(l) {
   const timeline = el("ol", { class: "timeline" }, el("li", { class: "muted" }, "Henter forløbet…"));
   const wishBox = el("div", { hidden: true });
-  const facts = [["Pris", l.total_rent ?? l.rent ? `${kr(l.total_rent ?? l.rent)}${l.total_rent != null ? " i alt" : " + aconto"} / md.` : "ukendt"],
+  const facts = [["Pris", l.total_rent ?? l.rent ? `${kr(l.total_rent ?? l.rent)} ${tr(l.total_rent != null ? "i alt pr. md." : "+ aconto pr. md.")}` : tr("ukendt")],
     ["Størrelse", [l.m2 ? `${l.m2} m²` : null, l.rooms ? `${l.rooms} ${tr("vær.")}` : null].filter(Boolean).join(" · ") || "–"],
     ["Område", [l.zip, l.city].filter(Boolean).join(" ") || "–"],
     ["Ledig fra", l.available_from ? displayDate(l.available_from) : "–"],

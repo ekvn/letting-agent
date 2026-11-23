@@ -81,4 +81,10 @@ Everything that used to live in `config/*.yaml`, `config/sources/*.yaml` and sec
   - [x] Workflow logs checked (47 runs): no personal data, no tokens, no Worker address.
   - [x] Screenshots (demo data only) in the README and the release.
 - [x] First foreign suggestions (2026-11-21): Sweden (Wallenstam), Finland (SATO), Germany (degewo), all push only; 14 sites checked, see `notes/countries.md`. Postcodes may have 4 or 5 digits.
+- [x] Dashboard rebuilt from a UX review (2026-11-23): four sections with a bottom bar on a phone, listing cards and a listing sheet, an applications board, a setup guide, a status line with "last checked", accessibility (contrast, touch targets, focus, keyboard tabs) and an installable PWA.
+- [x] Map of the open listings, and choosing areas on the map (OpenStreetMap, addresses cached in D1).
+- [x] Star and hide listings (swipe on a phone); ✓/✗ per wish next to the LLM's reason.
+- [x] Notifications: quiet hours, a choice of the agent's optional pushes, connect the phone and a test message.
+- [x] Send with one tap from a push or the dashboard (signed, expiring link; every safety check still applies).
+- [x] "What you missed", viewings in the calendar (.ics), response rate per website and text, "I have found a home".
 - [ ] More sites per country: JSON adapters for JavaScript sites (Heimstaden SE/NO, Lumo, Vonovia/Deutsche Wohnen), POST search in `discover` (Vesteda), a Vonovia contact flow.

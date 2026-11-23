@@ -333,6 +333,7 @@ const EN = {
   "Ikke opfyldt": "Not met",
   "Ukendt": "Unknown",
   "Liste": "List",
+  "i alt pr. md.": "total per month", "+ aconto pr. md.": "+ utilities per month", "ukendt": "unknown",
   "/ md.": "/ month",
   "Kort": "Map",
   "Ledige boliger på de hjemmesider, du følger, lige nu. Tryk på en prik for at se boligen.": "Open listings on the websites you follow, right now. Tap a dot to see the listing.",
