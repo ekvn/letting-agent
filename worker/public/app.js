@@ -798,18 +798,23 @@ const DK_AREAS = [["Indre By", "1000-1499", [55.6795, 12.5780], 1300], ["Vesterb
 function areaChips(input, country, onchange) {
   if (country && country !== "dk") return null;
   const box = el("div", { class: "area-chips", role: "group", "aria-label": "Bydele" });
+  const chip = (name, zip, on) => el("button", { type: "button", class: "chip", "aria-pressed": String(on), translate: "no", title: zip,
+    onclick: () => {
+      const now = list(input.value);
+      input.value = (now.includes(zip) ? now.filter((z) => z !== zip) : [...now, zip]).join(", ");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      onchange?.();
+    } }, name);
   const draw = () => {
     const have = list(input.value);
-    box.replaceChildren(...DK_AREAS.map(([name, zip]) => el("button", { type: "button", class: "chip", "aria-pressed": String(have.includes(zip)), translate: "no",
-      onclick: () => {
-        const now = list(input.value);
-        input.value = (now.includes(zip) ? now.filter((z) => z !== zip) : [...now, zip]).join(", ");
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        onchange?.();
-      } }, name)));
+    // Areas chosen on the map or typed in (e.g. Glostrup) get a chip too, named from the boundary file.
+    const extra = have.filter((z) => !DK_AREAS.some((a) => a[1] === z));
+    box.replaceChildren(...DK_AREAS.map(([name, zip]) => chip(name, zip, have.includes(zip))),
+      ...extra.map((z) => chip(dkAreasData ? areaName(dkAreasData, z) : z, z, true)));
   };
   input.addEventListener("input", draw);
   draw();
+  if (!dkAreasData) loadDkAreas().then(draw).catch(() => { /* chips keep the postcode as their name */ });
   return box;
 }
 
@@ -843,6 +848,7 @@ function loadActive(force = false) {
 // Danish postcode and municipality areas (public/geo/dk-areas.json, built by tools/build_dk_areas.py).
 // Neighbouring areas share the exact same border points, so chosen areas can be merged.
 let dkAreasLoading = null;
+let dkAreasData = null;
 function loadDkAreas() {
   return (dkAreasLoading ??= fetch("/geo/dk-areas.json").then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }).then((d) => {
     const ll = (polys) => polys.map((rings) => rings.map((ring) => ring.map(([x, y]) => [y, x])));
@@ -852,7 +858,7 @@ function loadDkAreas() {
       const p = ll(polys);
       return { code, name, lo, hi: hi ?? lo, polys: p, box: bbox(p) };
     });
-    return { postcodes, municipalities: d.municipalities.map(([name, polys]) => ({ name, polys: ll(polys) })), source: d.source };
+    return (dkAreasData = { postcodes, municipalities: d.municipalities.map(([name, polys]) => ({ name, polys: ll(polys) })), source: d.source });
   }).catch((e) => { dkAreasLoading = null; throw e; }));
 }
 
@@ -1082,18 +1088,23 @@ async function drawActive(m, id) {
   m.dots.clearLayers();
   const placed = d.listings.filter((l) => typeof l.lat === "number");
   const count = { yes: 0, maybe: 0, no: 0 };
+  // Only listings inside the chosen areas count; with no areas chosen, all of them do.
+  const zipsSet = (sx.zip_codes || []).length || (sx.areas || []).filter(Boolean).length;
+  const inArea = (l) => !zipsSet || zipMatches(l.zip, sx.zip_codes || []) || areaMatches(l, (sx.areas || []).filter(Boolean));
   // Draw the ones that do not match first, so a matching dot is never hidden under them.
-  const rated = placed.map((l) => [l, mapMatch(sx, l)]).sort((a, b) => ["no", "maybe", "yes"].indexOf(a[1].state) - ["no", "maybe", "yes"].indexOf(b[1].state));
-  for (const [l, match] of rated) {
-    count[match.state]++;
-    L.circleMarker([l.lat, l.lon], { radius: match.state === "yes" ? 7 : match.state === "maybe" ? 6 : 5, color: dark() ? "#0f1218" : "#ffffff",
-      weight: 1.5, fillColor: colour[match.state], fillOpacity: match.state === "no" ? 0.7 : 0.95 })
+  const order = (x) => (x.inside ? ["no", "maybe", "yes"].indexOf(x.match.state) + 1 : 0);
+  const rated = placed.map((l) => ({ l, match: mapMatch(sx, l), inside: inArea(l) })).sort((a, b) => order(a) - order(b));
+  for (const { l, match, inside } of rated) {
+    if (inside) count[match.state]++;
+    L.circleMarker([l.lat, l.lon], { radius: !inside ? 4 : match.state === "yes" ? 7 : match.state === "maybe" ? 6 : 5, color: dark() ? "#0f1218" : "#ffffff",
+      weight: inside ? 1.5 : 1, fillColor: colour[match.state], fillOpacity: !inside ? 0.3 : match.state === "no" ? 0.7 : 0.95, opacity: inside ? 1 : 0.4 })
       .bindPopup(popupFor(l, match)).addTo(m.dots);
   }
+  const insideTotal = rated.filter((x) => x.inside).length;
   if (!m.fitted && m.areasReady) await m.areasReady;
   if (!m.fitted) {
     // Criteria: the chosen areas. Listings: the listings that match. Else everything on the map.
-    const matching = rated.filter(([, x]) => x.state === "yes").map(([l]) => l);
+    const matching = rated.filter((x) => x.inside && x.match.state === "yes").map((x) => x.l);
     const bounds = m.input && m.areaBounds ? m.areaBounds
       : matching.length ? L.latLngBounds(matching.map((l) => [l.lat, l.lon]))
       : placed.length ? L.latLngBounds(placed.map((l) => [l.lat, l.lon])) : m.areaBounds;
@@ -1105,7 +1116,7 @@ async function drawActive(m, id) {
       count.maybe ? el("span", { title: tr("Prisen eller størrelsen står ikke på hjemmesidens liste. Agenten tjekker den på annoncesiden, før den søger.") },
         el("span", { class: "dot warn", "aria-hidden": "true" }), ` ${tr(`${count.maybe} passer måske`)}`) : null,
       el("span", {}, el("span", { class: "dot", "aria-hidden": "true" }), ` ${tr(`${count.no} passer ikke`)}`),
-      el("span", { class: "muted" }, tr(`${d.listings.length} ledige boliger på dine hjemmesider`)),
+      el("span", { class: "muted" }, zipsSet ? tr(`${insideTotal} ledige boliger i dine områder`) : tr(`${insideTotal} ledige boliger på dine hjemmesider`)),
       d.pending ? el("span", { class: "muted" }, tr(`${d.pending} placeringer findes i baggrunden`)) : null,
       d.price_pending ? el("span", { class: "muted", title: tr("Agenten læser én annonceside ad gangen i baggrunden, så udlejernes sider ikke belastes.") },
         tr(`${d.price_pending} priser hentes i baggrunden`)) : null,
