@@ -229,6 +229,20 @@ export function validateProfile(value: unknown): string[] {
       });
   }
   errors.push(...validateNotifyRules((p.notify ?? {}).rules));
+  const nt = (p.notify ?? {}) as Record<string, unknown>;
+  for (const k of ["on_filtered", "on_low_score", "on_submitted", "on_skipped", "on_site_errors"]) {
+    if (nt[k] !== undefined && typeof nt[k] !== "boolean") errors.push(`notify.${k} skal være true eller false`);
+  }
+  const q = nt.quiet_hours as Record<string, unknown> | undefined;
+  if (q !== undefined && q !== null) {
+    const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (typeof q !== "object") errors.push("rolige timer skal være et objekt");
+    else {
+      if (q.enabled !== undefined && typeof q.enabled !== "boolean") errors.push("rolige timer: enabled skal være true eller false");
+      for (const k of ["start", "end"]) if (q[k] !== undefined && !hhmm.test(String(q[k]))) errors.push(`rolige timer: ${k === "start" ? "fra" : "til"} skal være et klokkeslæt som 22:00`);
+      if (q.enabled && q.start === q.end) errors.push("rolige timer: fra og til kan ikke være det samme klokkeslæt");
+    }
+  }
   for (const z of (search.zip_codes as unknown[]) ?? []) {
     if (!ZIP.test(String(z))) errors.push(`postnummer "${z}" skal være 4–5 cifre eller et interval`);
   }

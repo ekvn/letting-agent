@@ -92,3 +92,39 @@ export function newListingPush(listing: Listing, rules: NotifyRule[]) {
     priority: 3 as const,
   };
 }
+
+/** profile.notify from the dashboard's Notifications settings, as far as the Worker uses it. */
+export interface NotifyPrefs {
+  rules?: NotifyRule[];
+  /** Pushes when a website fails 5 times in a row (default on). */
+  on_site_errors?: boolean;
+  /** Pushes in this window arrive silently (ntfy priority 2: no sound or vibration). */
+  quiet_hours?: { enabled?: boolean; start?: string; end?: string };
+}
+
+/** Local time zone per profile country. Must match agent/notify.py (TIMEZONES). */
+export const TIMEZONES: Record<string, string> = {
+  dk: "Europe/Copenhagen", se: "Europe/Stockholm", no: "Europe/Oslo", fi: "Europe/Helsinki", de: "Europe/Berlin",
+};
+
+const minutes = (hhmm: string | undefined) => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm ?? "");
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+
+/** True inside the quiet window (which may run past midnight, e.g. 22:00–07:00). */
+export function isQuiet(quiet: NotifyPrefs["quiet_hours"], country: string | undefined, now: Date): boolean {
+  if (!quiet?.enabled) return false;
+  const start = minutes(quiet.start), end = minutes(quiet.end);
+  if (start === null || end === null || start === end) return false;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: TIMEZONES[country ?? ""] ?? TIMEZONES.dk, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(now);
+  const t = Number(parts.find((p) => p.type === "hour")?.value) * 60 + Number(parts.find((p) => p.type === "minute")?.value);
+  return start < end ? t >= start && t < end : t >= start || t < end;
+}
+
+/** A quiet push: still delivered and visible, but without sound or vibration. */
+export function quietPriority<T extends { priority?: 1 | 2 | 3 | 4 | 5 }>(msg: T, quiet: boolean): T {
+  return quiet ? { ...msg, priority: Math.min(msg.priority ?? 3, 2) as 1 | 2 } : msg;
+}

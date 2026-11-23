@@ -2,6 +2,7 @@ import { LANDLORD_STATUSES, setLandlordStatus, upcomingViewings } from "./api";
 import { DEMO_SUGGEST_DELAY_MS, demoSuggestion, demoTest, isDemoUrl } from "./demo";
 import { dispatchWorkflow } from "./github";
 import { push } from "./notify";
+import { activeListings, Budget, place, postcodePlace, reverse, type MapListing } from "./geo";
 import { envFor, modeFrom, type Mode } from "./mode";
 import { ensureTestProfile, runChecks, startTestRun, testRunStatus } from "./sandbox";
 import { testSource } from "./sourcetest";
@@ -38,9 +39,20 @@ const OUTCOME_BUCKET = `CASE kind
   WHEN 'submit_failed' THEN 'errors'
   ELSE 'skipped' END`;
 
+/** When the Worker last checked the websites. Demo and test have no cron of their own. */
+async function lastCheck(env: Env, mode: Mode): Promise<string | null> {
+  if (mode === "demo") return new Date().toISOString();
+  try {
+    const row = await env.DB.prepare("SELECT MAX(at) AS at FROM heartbeat").first<{ at: string | null }>();
+    return row?.at ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function overview(env: Env, mode: Mode = "live") {
   const sources = await loadSources(env);
-  const profile = (await getSetting<{ limits?: { live_sources?: string[] } }>(env, "profile"))?.value;
+  const profile = (await getSetting<{ limits?: { live_sources?: string[]; dry_run?: boolean } }>(env, "profile"))?.value;
   const live = new Set(profile?.limits?.live_sources ?? []);
 
   const [weekly, totals, rejectedWeekly, scores, timing, bySource, listings, events] = await Promise.all([
@@ -69,7 +81,10 @@ export async function overview(env: Env, mode: Mode = "live") {
     ).all<{ source: string; bucket: string; n: number }>(),
     env.DB.prepare(
       `SELECT source, id, url, title, address, zip, city, rent, total_rent, m2, rooms, detected_at, outcome,
-              score, reason, submitted_at, landlord_status, landlord_status_at, updated_at
+              score, reason, submitted_at, landlord_status, landlord_status_at, updated_at, image, available_from, starred, dismissed,
+              (SELECT json_extract(e.data, '$.seconds') FROM events e
+                WHERE e.source = listings.source AND e.listing_id = listings.id AND e.kind = listings.outcome
+                ORDER BY e.seq DESC LIMIT 1) AS seconds
        FROM listings ORDER BY updated_at DESC LIMIT 300`,
     ).all(),
     env.DB.prepare(
@@ -118,6 +133,9 @@ export async function overview(env: Env, mode: Mode = "live") {
     listings: listings.results,
     events: events.results,
     viewings: await upcomingViewings(env, new Date()),
+    last_check: await lastCheck(env, mode),
+    dry_run: profile?.limits?.dry_run !== false,
+    force_dry_run: env.FORCE_DRY_RUN === "true",
   };
 }
 
@@ -166,6 +184,12 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
     }
   }
 
+  if (path === "/notify/topic" && request.method === "GET") {
+    // The topic works like a password; only the signed-in owner sees it, and only in live mode.
+    if (mode !== "live" || ctx.readonly) return json({ topic: null });
+    return json({ topic: env.NTFY_TOPIC ?? null, server: env.NTFY_SERVER ?? "https://ntfy.sh" });
+  }
+
   if (path === "/notify/test" && request.method === "POST") {
     if (mode !== "live") return json({ ok: false, errors: ["testbeskeden kan kun sendes i Live-tilstand"] }, 403);
     if (!env.NTFY_TOPIC) return json({ ok: false, errors: ["NTFY_TOPIC er ikke sat som secret på Workeren"] }, 409);
@@ -195,6 +219,55 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
       return json({ error: `status skal være en af ${LANDLORD_STATUSES.join(", ")} eller null` }, 400);
     }
     return json({ ok: await setLandlordStatus(env, b.source, b.id, b.status ?? null, now) });
+  }
+
+  if (path === "/listings/mark" && request.method === "POST") {
+    const b = (await request.json()) as { source?: string; id?: string; starred?: unknown; dismissed?: unknown };
+    const sets: string[] = [];
+    const vals: unknown[] = [b.source, b.id];
+    for (const k of ["starred", "dismissed"] as const) {
+      if (b[k] === undefined) continue;
+      if (typeof b[k] !== "boolean") return json({ error: `${k} skal være true eller false` }, 400);
+      vals.push(b[k] ? 1 : 0);
+      sets.push(`${k} = ?${vals.length}`);
+    }
+    if (!b.source || !b.id || !sets.length) return json({ error: "source, id og starred eller dismissed skal angives" }, 400);
+    const r = await env.DB.prepare(`UPDATE listings SET ${sets.join(", ")} WHERE source = ?1 AND id = ?2`).bind(...vals).run();
+    return json({ ok: r.meta.changes === 1 });
+  }
+
+  if (path === "/active" && request.method === "GET") {
+    // Open listings on the followed websites, placed on the map. Demo and test use their own listings.
+    const profile = (await getSetting<{ country?: string }>(env, "profile"))?.value;
+    const country = /^[a-z]{2}$/.test(profile?.country ?? "") ? profile!.country! : "dk";
+    let listings: MapListing[], errors: string[] = [];
+    if (mode === "live") {
+      ({ listings, errors } = await activeListings(env, await loadSources(env), fetch, typeof caches !== "undefined" ? caches.default : undefined));
+    } else {
+      const rows = await env.DB.prepare(
+        `SELECT source, id, url, title, address, zip, city, rent, m2, rooms, image FROM listings
+         WHERE dismissed = 0 ORDER BY detected_at DESC LIMIT 80`,
+      ).all<MapListing>();
+      listings = rows.results.map((r) => ({ ...r, landlord: r.source }));
+    }
+    // Demo and test addresses are made up: only their postcodes are looked up.
+    const pending = await place(env, listings, country, new Budget(mode === "live" ? 6 : 3), fetch, mode === "live");
+    return json({ listings, pending, errors, country });
+  }
+
+  if (path === "/geo/reverse" && request.method === "GET") {
+    const lat = Number(url.searchParams.get("lat")), lon = Number(url.searchParams.get("lon"));
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return json({ error: "lat og lon skal være tal" }, 400);
+    try { return json(await reverse(env, lat, lon)); } catch (e) { return json({ error: (e as Error).message }, 502); }
+  }
+
+  if (path === "/geo/zip" && request.method === "GET") {
+    const country = /^[a-z]{2}$/.test(url.searchParams.get("country") ?? "") ? url.searchParams.get("country")! : "dk";
+    const codes = (url.searchParams.get("codes") ?? "").split(",").map((c) => c.trim()).filter((c) => /^\d{3,5}$/.test(c)).slice(0, 20);
+    const budget = new Budget(4);
+    const out: Record<string, { lat: number; lon: number } | null> = {};
+    for (const c of codes) { const p = await postcodePlace(env, c, country, budget); if (p !== undefined) out[c] = p; }
+    return json(out);
   }
 
   if (path === "/switch" && request.method === "POST") {
@@ -295,6 +368,10 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
  * switched off with DASHBOARD_ENABLED="false"); otherwise this returns null and
  * the caller answers 404, so a plain ntfy-only setup exposes nothing.
  */
+/** Needed by the login page, the public demo and "add to home screen" (fetched without the cookie). */
+const PUBLIC_ASSETS = new Set(["/favicon.svg", "/style.css", "/app.js", "/i18n.js", "/buy-me-a-coffee.png",
+  "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"]);
+
 export async function handleDashboard(request: Request, env: Env, now = new Date()): Promise<Response | null> {
   if (env.DASHBOARD_ENABLED === "false" || !env.DASHBOARD_PASSWORD || !env.ASSETS) return null;
   const url = new URL(request.url);
@@ -309,7 +386,7 @@ export async function handleDashboard(request: Request, env: Env, now = new Date
     // Asset routing maps /login to login.html (asking for /login.html would redirect back here).
     return env.ASSETS.fetch(new Request(new URL("/login", url), { headers: request.headers }));
   }
-  if (url.pathname === "/favicon.svg" || url.pathname === "/style.css" || url.pathname === "/app.js" || url.pathname === "/i18n.js" || url.pathname === "/buy-me-a-coffee.png") {
+  if (PUBLIC_ASSETS.has(url.pathname)) {
     // public: needed by the login page and the public demo. no-store so a deploy shows at once.
     return withPageHeaders(await env.ASSETS.fetch(request));
   }

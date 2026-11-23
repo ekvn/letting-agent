@@ -179,3 +179,42 @@ describe("new-listing notifications", () => {
     expect(pushes(retry.calls)).toHaveLength(0);
   });
 });
+
+describe("notification settings and heartbeat", () => {
+  beforeEach(async () => {
+    for (const k of (await env.STATE.list()).keys) await env.STATE.delete(k.name);
+    await env.DB.batch([env.DB.prepare("DELETE FROM settings"), env.DB.prepare("DELETE FROM settings_history"), env.DB.prepare("DELETE FROM heartbeat")]);
+  });
+  const profile = (notify: unknown) => putSetting(env as unknown as Env, "profile", { search: {}, notify }, "test", NOW);
+
+  it("turns off the failing-website push", async () => {
+    await profile({ on_site_errors: false });
+    await env.STATE.put("state:cej", JSON.stringify({ x: [1, 1] }));
+    let pushes = 0;
+    for (let i = 0; i < 5; i++) {
+      const run = fakeFetch(null);
+      await runSource(testEnv(), cej, NOW, run.fetcher);
+      pushes += run.calls.filter((c) => c.url.includes("ntfy")).length;
+    }
+    expect(pushes).toBe(0);
+  });
+
+  it("sends new-listing pushes silently in quiet hours", async () => {
+    // NOW is 10:00 UTC = 11:00 in Copenhagen.
+    await profile({ rules: [{}], quiet_hours: { enabled: true, start: "08:00", end: "12:00" } });
+    const { body: before } = withoutFirstItem(cejBody);
+    await runSource(testEnv(), cej, NOW, fakeFetch(before).fetcher);
+    const run = fakeFetch(cejBody);
+    await runSource(testEnv(), cej, NOW, run.fetcher);
+    const sent = run.calls.filter((c) => c.url.includes("ntfy")).map((c) => JSON.parse(c.body!));
+    expect(sent).toHaveLength(1);
+    expect(sent[0].priority).toBe(2);
+  });
+
+  it("records when each cron trigger last ran", async () => {
+    await runAll(testEnv(), NOW, fakeFetch(cejBody).fetcher, [cej], "* * * * *");
+    const row = await env.DB.prepare("SELECT cron, at FROM heartbeat").first<{ cron: string; at: string }>();
+    expect(row).toEqual({ cron: "* * * * *", at: NOW.toISOString() });
+  });
+});
+

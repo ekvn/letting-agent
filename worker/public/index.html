@@ -2,10 +2,16 @@
 <html lang="da">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>Lejebolig agent</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#161a22" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Lejebolig">
   <link rel="stylesheet" href="/style.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"
           integrity="sha384-bs/nf9FbdNouRbMiFcrcZfLXYPKiPaGVGplVbv7dLGECccEXDW+S3zjqSKR5ZEaD"
@@ -14,83 +20,116 @@
   <script src="/app.js" defer></script>
 </head>
 <body>
+  <a class="skip" href="#main">Spring til indhold</a>
   <header>
     <h1 class="brand"><img src="/favicon.svg" alt="" width="26" height="26"> Lejebolig agent</h1>
-    <div class="modes" role="radiogroup" aria-label="Tilstand" id="modes">
-      <button type="button" role="radio" data-mode="live" aria-checked="true" title="Dine rigtige data">Live</button>
-      <button type="button" role="radio" data-mode="demo" aria-checked="false" title="Eksempeldata, intet sendes">Demo</button>
-      <button type="button" role="radio" data-mode="test" aria-checked="false" title="Sandkasse til systemtjek">Test</button>
-    </div>
     <div class="right">
-      <a class="coffee" href="https://buymeacoffee.com/lejeboligagent" target="_blank" rel="noopener" title="Støt projektet">
-        <img src="/buy-me-a-coffee.png" alt="Buy me a coffee" width="107" height="30">
-      </a>
       <label class="switch" title="Slår hele agenten til og fra: tjek af hjemmesider, ansøgninger og push">
         <input type="checkbox" id="enabled" role="switch"> <span id="enabled-label">Aktiv</span>
       </label>
-      <form method="post" action="/logout" id="logout"><button class="link" type="submit">Log ud</button></form>
     </div>
   </header>
   <div class="banner" id="mode-banner" hidden></div>
-  <nav role="tablist">
-    <button role="tab" data-tab="overview" aria-selected="true">Oversigt</button>
-    <button role="tab" data-tab="listings">Boliger</button>
-    <button role="tab" data-tab="criteria">Kriterier</button>
-    <button role="tab" data-tab="notify">Notifikationer</button>
-    <button role="tab" data-tab="applicant">Ansøger</button>
-    <button role="tab" data-tab="message">Ansøgningstekst</button>
-    <button role="tab" data-tab="sources">Hjemmesider</button>
-    <button role="tab" data-tab="history">Ændringslog</button>
-    <button role="tab" data-tab="checks" hidden>Systemtjek</button>
+  <nav id="tabs" role="tablist" aria-label="Sektioner">
+    <button role="tab" id="tabbtn-feed" data-tab="feed" aria-controls="tab-feed" aria-selected="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>Boliger</span></button>
+    <button role="tab" id="tabbtn-applications" data-tab="applications" aria-controls="tab-applications" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>Ansøgninger</span></button>
+    <button role="tab" id="tabbtn-criteria" data-tab="criteria" aria-controls="tab-criteria" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span>Kriterier</span></button>
+    <button role="tab" id="tabbtn-settings" data-tab="settings" aria-controls="tab-settings" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Indstillinger</span></button>
   </nav>
-  <main>
-    <section id="tab-overview">
-      <div class="kpis" id="kpis"></div>
-      <p class="kpi-more muted" id="kpi-more"></p>
-      <div class="grid two">
-        <div class="card"><h2>Hjemmesider</h2><ul class="source-list" id="source-chips"></ul></div>
+  <main id="main" tabindex="-1">
+    <section id="tab-feed" role="tabpanel" aria-labelledby="tabbtn-feed">
+      <div id="load-error" hidden></div>
+      <div id="status"></div>
+      <div id="needs"></div>
+      <div class="segmented" role="tablist" aria-label="Visning" id="feed-view">
+        <button role="tab" data-view="list" aria-selected="true">Liste</button>
+        <button role="tab" data-view="map" aria-selected="false">Kort</button>
+      </div>
+      <div id="feed-list" class="stack">
+        <div class="chips" id="feed-filter" role="group" aria-label="Vis"></div>
+        <div class="cards" id="feed" aria-live="polite"></div>
+      </div>
+      <div id="feed-mapbox" class="card" hidden>
+        <p class="muted small" style="margin-top:0">Ledige boliger på de hjemmesider, du følger, lige nu. Tryk på en prik for at se boligen.</p>
+        <div id="map-feed" class="map"></div>
+        <div id="map-feed-legend" class="map-legend"></div>
+      </div>
+    </section>
+
+    <section id="tab-applications" role="tabpanel" aria-labelledby="tabbtn-applications" hidden>
+      <div class="segmented" role="tablist" aria-label="Visning" id="apps-view">
+        <button role="tab" data-view="board" aria-selected="true">Tavle</button>
+        <button role="tab" data-view="insights" aria-selected="false">Indsigt</button>
+      </div>
+      <div id="apps-board" class="stack">
         <div class="card"><h2>Kommende fremvisninger</h2><div id="viewings"></div></div>
+        <div class="board" id="board"></div>
       </div>
-      <div class="grid charts">
-        <div class="card"><h2>Pr. uge</h2><div class="chart-box"><canvas id="chart-weekly"></canvas></div></div>
-        <div class="card"><h2>Score-fordeling</h2><div class="chart-box"><canvas id="chart-scores"></canvas></div></div>
-        <div class="card"><h2>Tid fra opdagelse til ansøgning/push</h2><div class="chart-box"><canvas id="chart-timing"></canvas></div><p class="muted small" id="timing-summary"></p></div>
-        <div class="card"><h2>Pr. hjemmeside</h2><div class="chart-box"><canvas id="chart-sources"></canvas></div></div>
-      </div>
-      <div class="card"><h2>Seneste hændelser</h2><div class="table-wrap"><table id="events"></table></div></div>
-    </section>
-
-    <section id="tab-listings" hidden>
-      <div class="card">
-        <div class="actions toolbar">
-          <label class="inline">Vis <select id="listing-filter">
-            <option value="interesting">Søgt, ville søge og søg selv</option>
-            <option value="all">Alle</option>
-            <option value="submitted">Søgt</option>
-            <option value="dry_run">Ville søge (prøvekørsel)</option>
-            <option value="match">Søg selv</option>
-            <option value="skipped">Sprunget over</option>
-            <option value="error">Fejl</option>
-          </select></label>
+      <div id="apps-insights" class="stack" hidden>
+        <div class="kpis" id="kpis"></div>
+        <p class="kpi-more muted" id="kpi-more"></p>
+        <div class="card"><h2>Hjemmesider</h2><ul class="source-list" id="source-chips"></ul></div>
+        <div class="grid charts">
+          <div class="card"><h2>Pr. uge</h2><div class="chart-box"><canvas id="chart-weekly" role="img"></canvas></div></div>
+          <div class="card"><h2>Score-fordeling</h2><div class="chart-box"><canvas id="chart-scores" role="img"></canvas></div></div>
+          <div class="card"><h2>Tid fra opdagelse til ansøgning/push</h2><div class="chart-box"><canvas id="chart-timing" role="img"></canvas></div><p class="muted small" id="timing-summary"></p></div>
+          <div class="card"><h2>Pr. hjemmeside</h2><div class="chart-box"><canvas id="chart-sources" role="img"></canvas></div></div>
         </div>
-        <div class="table-wrap"><table id="listings"></table></div>
+        <div class="card"><h2>Seneste hændelser</h2><div class="table-wrap"><table id="events"></table></div></div>
       </div>
     </section>
 
-    <section id="tab-criteria" hidden>
+    <section id="tab-criteria" role="tabpanel" aria-labelledby="tabbtn-criteria" hidden>
+      <div class="card"><h2>Kort</h2>
+        <p class="muted small" style="margin-top:0">Tryk på kortet for at vælge eller fravælge et område. Prikkerne er de ledige boliger på dine hjemmesider lige nu.</p>
+        <div id="map-criteria" class="map"></div>
+        <div id="map-criteria-legend" class="map-legend"></div>
+      </div>
       <div class="card"><h2>Faste krav</h2><p class="muted">Tjekkes først. Opfylder en bolig dem ikke, springes den over, og LLM'en bliver ikke spurgt.</p><div id="criteria"></div></div>
       <div class="card"><h2>LLM-vurdering</h2><div id="scoring"></div></div>
     </section>
-    <section id="tab-notify" hidden>
-      <div class="card"><h2>Nye boliger</h2><div id="notify-rules"></div></div>
-      <div class="card"><h2>Agentens beslutninger</h2><div id="notify-agent"></div></div>
+
+    <section id="tab-settings" role="tabpanel" aria-labelledby="tabbtn-settings" hidden>
+      <div class="settings-layout">
+        <nav class="subnav" id="subnav" aria-label="Indstillinger">
+          <button data-sub="applicant" aria-current="page">Ansøger</button>
+          <button data-sub="message">Ansøgningstekst</button>
+          <button data-sub="sources">Hjemmesider</button>
+          <button data-sub="notify">Notifikationer</button>
+          <button data-sub="history">Ændringslog</button>
+          <button data-sub="checks" hidden>Systemtjek</button>
+          <button data-sub="general">Generelt</button>
+        </nav>
+        <div class="panels">
+          <section class="panel" id="sub-applicant"><div class="card"><h2>Ansøger</h2><div id="applicant"></div></div></section>
+          <section class="panel" id="sub-message" hidden><div class="card"><h2>Ansøgningstekst</h2><div id="message"></div></div></section>
+          <section class="panel" id="sub-sources" hidden><div class="card"><h2>Hjemmesider</h2><div id="sources"></div></div><div class="card" id="source-editor" hidden></div></section>
+          <section class="panel" id="sub-notify" hidden>
+            <div class="card"><h2>Forbind telefonen</h2><div id="notify-connect"></div></div>
+            <div class="card"><h2>Nye boliger</h2><div id="notify-rules"></div></div>
+            <div class="card"><h2>Agentens beslutninger</h2><div id="notify-agent"></div></div>
+            <div class="card"><h2>Rolige timer</h2><div id="notify-quiet"></div></div>
+          </section>
+          <section class="panel" id="sub-history" hidden><div class="card"><h2>Ændringslog</h2><div id="history"></div></div></section>
+          <section class="panel" id="sub-checks" hidden><div id="checks"></div></section>
+          <section class="panel" id="sub-general" hidden>
+            <div class="card"><h2>Generelt</h2><div id="general"></div></div>
+            <div class="card"><h2>Støt projektet</h2>
+              <p class="muted">Lejebolig agent er gratis og open source. Kan du lide den, kan du give en kop kaffe.</p>
+              <a class="coffee" href="https://buymeacoffee.com/lejeboligagent" target="_blank" rel="noopener" title="Støt projektet">
+                <img src="/buy-me-a-coffee.png" alt="Buy me a coffee" width="107" height="30">
+              </a>
+            </div>
+          </section>
+        </div>
+      </div>
     </section>
-    <section id="tab-applicant" hidden><div class="card"><h2>Ansøger</h2><div id="applicant"></div></div></section>
-    <section id="tab-message" hidden><div class="card"><h2>Ansøgningstekst</h2><div id="message"></div></div></section>
-    <section id="tab-sources" hidden><div class="card"><h2>Hjemmesider</h2><div id="sources"></div></div><div class="card" id="source-editor" hidden></div></section>
-    <section id="tab-history" hidden><div class="card"><h2>Ændringslog</h2><div id="history"></div></div></section>
-    <section id="tab-checks" hidden><div id="checks"></div></section>
   </main>
+  <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

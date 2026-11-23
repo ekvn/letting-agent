@@ -19,7 +19,7 @@ import httpx
 MODES = ("live", "demo", "test")
 LANDLORD_STATUSES = ("applied_manually", "viewing", "offer", "rejected", "declined")
 LISTING_KEYS = ("source", "id", "url", "title", "address", "zip", "city", "rent", "total_rent",
-                "m2", "rooms", "detected_at")
+                "m2", "rooms", "detected_at", "images", "available_from")
 
 
 class Store:

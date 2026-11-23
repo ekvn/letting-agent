@@ -28,7 +28,7 @@ async function ui(path: string, cookie: string, init: RequestInit = {}) {
 
 beforeEach(async () => {
   await env.DB.batch([env.DB.prepare("DELETE FROM settings"), env.DB.prepare("DELETE FROM settings_history"),
-    env.DB.prepare("DELETE FROM listings"), env.DB.prepare("DELETE FROM events")]);
+    env.DB.prepare("DELETE FROM listings"), env.DB.prepare("DELETE FROM events"), env.DB.prepare("DELETE FROM heartbeat")]);
   for (const k of (await env.STATE.list()).keys) await env.STATE.delete(k.name);
 });
 
@@ -134,6 +134,11 @@ describe("settings", () => {
     expect(rules([{ max_m2: -1 }])[0]).toContain("max_m2 skal være et tal");
     expect(rules([{ name: "x".repeat(61) }])[0]).toContain("60 tegn");
     expect(rules([{ sources: "cej" }])[0]).toContain("sources skal være en liste");
+    const notify = (n: unknown) => validateProfile({ notify: n });
+    expect(notify({ on_submitted: false, on_skipped: true, on_site_errors: false, quiet_hours: { enabled: true, start: "22:00", end: "07:00" } })).toEqual([]);
+    expect(notify({ on_submitted: "no" })[0]).toContain("on_submitted");
+    expect(notify({ quiet_hours: { enabled: true, start: "25:00", end: "07:00" } })[0]).toContain("klokkeslæt");
+    expect(notify({ quiet_hours: { enabled: true, start: "07:00", end: "07:00" } })[0]).toContain("samme klokkeslæt");
     expect(validateProfile({ search: { min_score: 60, notify_min_score: 80 } })[0]).toContain("push-grænsen");
     expect(validateProfile({ search: { min_score: 120 } })[0]).toContain("mellem 0 og 100");
     expect(validateProfile({ search: { zip_codes: ["41264", "10115-10179", "2100"] } })).toEqual([]);
@@ -272,3 +277,56 @@ describe("notification test push", () => {
     expect(JSON.parse(calls[0])).toMatchObject({ topic: "t", title: "Lejebolig agent: testbesked" });
   });
 });
+
+describe("overview and ntfy topic", () => {
+  it("shows the last check, the image and the dry-run state", async () => {
+    const cookie = await loginCookie();
+    expect((await ui("/overview", cookie)).body.last_check).toBeNull();
+    await env.DB.prepare("INSERT INTO heartbeat (cron, at) VALUES ('* * * * *', '2026-11-20T09:59:00Z')").run();
+    await handleApi(req("/api/event", { method: "POST", headers: { Authorization: "Bearer agent", "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "match", listing: { source: "cej", id: "1", url: "https://x.example/1", images: ["https://img.example/a.jpg", "https://img.example/b.jpg"], available_from: "2027-01-01" }, data: { seconds: 42 } }) }), e());
+    const o = (await ui("/overview", cookie)).body;
+    expect(o.last_check).toBe("2026-11-20T09:59:00Z");
+    expect(o.dry_run).toBe(true);
+    expect(o.listings[0]).toMatchObject({ image: "https://img.example/a.jpg", available_from: "2027-01-01", seconds: 42 });
+  });
+
+  it("only gives the ntfy topic to the signed-in owner in live mode", async () => {
+    const cookie = await loginCookie();
+    const get = async (mode: string) => (await (await handleDashboard(req("/ui/api/notify/topic", { headers: { Cookie: cookie, "X-Bolig-Mode": mode } }), e({ NTFY_TOPIC: "secret-topic" }), NOW))!.json()) as any;
+    expect((await get("live")).topic).toBe("secret-topic");
+    expect((await get("demo")).topic).toBeNull();
+    const pub = (await (await handleDashboard(req("/demo/ui/api/notify/topic"), e({ NTFY_TOPIC: "secret-topic" }), NOW))!.json()) as any;
+    expect(pub.topic).toBeNull();
+  });
+});
+
+describe("install as an app", () => {
+  it("serves the manifest and icons without a login", async () => {
+    for (const path of ["/manifest.webmanifest", "/icon-192.png", "/apple-touch-icon.png"]) {
+      const res = (await handleDashboard(req(path), e(), NOW))!;
+      expect(res.status, path).toBe(200);
+    }
+    const manifest = (await (await handleDashboard(req("/manifest.webmanifest"), e(), NOW))!.json()) as any;
+    expect(manifest.display).toBe("standalone");
+  });
+});
+
+describe("star and hide", () => {
+  it("marks a listing and shows it in the overview", async () => {
+    const cookie = await loginCookie();
+    await handleApi(req("/api/event", { method: "POST", headers: { Authorization: "Bearer agent", "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "match", listing: { source: "cej", id: "9", url: "https://x.example/9" } }) }), e());
+    expect((await ui("/listings/mark", cookie, { method: "POST", body: JSON.stringify({ source: "cej", id: "9", starred: true }) })).body).toEqual({ ok: true });
+    expect((await ui("/listings/mark", cookie, { method: "POST", body: JSON.stringify({ source: "cej", id: "9", dismissed: true }) })).body).toEqual({ ok: true });
+    expect((await ui("/overview", cookie)).body.listings[0]).toMatchObject({ starred: 1, dismissed: 1 });
+    expect((await ui("/listings/mark", cookie, { method: "POST", body: JSON.stringify({ source: "cej", id: "9", starred: "yes" }) })).status).toBe(400);
+    expect((await ui("/listings/mark", cookie, { method: "POST", body: JSON.stringify({ source: "cej", id: "9" }) })).status).toBe(400);
+  });
+
+  it("is refused in the public demo", async () => {
+    const res = (await handleDashboard(req("/demo/ui/api/listings/mark", { method: "POST", headers: { "X-Bolig-Agent": "1" }, body: "{}" }), e(), NOW))!;
+    expect(res.status).toBe(403);
+  });
+});
+

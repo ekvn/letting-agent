@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaMatches, matchingRules, newListingPush, ruleMatches, zipMatches } from "../src/notifyRules";
+import { areaMatches, isQuiet, matchingRules, newListingPush, quietPriority, ruleMatches, zipMatches } from "../src/notifyRules";
 import type { Listing } from "../src/types";
 
 const listing = (over: Partial<Listing> = {}): Listing => ({
@@ -66,3 +66,30 @@ describe("notification rules", () => {
     expect(msg.click).toBe("https://example.invalid/1");
   });
 });
+
+describe("quiet hours", () => {
+  const quiet = { enabled: true, start: "22:00", end: "07:00" };
+  // Copenhagen is UTC+1 in November.
+  it("runs past midnight in local time", () => {
+    expect(isQuiet(quiet, "dk", new Date("2026-11-23T21:30:00Z"))).toBe(true);
+    expect(isQuiet(quiet, "dk", new Date("2026-11-23T05:59:00Z"))).toBe(true);
+    expect(isQuiet(quiet, "dk", new Date("2026-11-23T06:00:00Z"))).toBe(false);
+    expect(isQuiet(quiet, "dk", new Date("2026-11-23T12:00:00Z"))).toBe(false);
+  });
+  it("is off when disabled, unset or empty", () => {
+    expect(isQuiet({ ...quiet, enabled: false }, "dk", new Date("2026-11-23T23:00:00Z"))).toBe(false);
+    expect(isQuiet(undefined, "dk", new Date("2026-11-23T23:00:00Z"))).toBe(false);
+    expect(isQuiet({ enabled: true, start: "08:00", end: "08:00" }, "dk", new Date())).toBe(false);
+  });
+  it("uses the country's time zone", () => {
+    const window = { enabled: true, start: "13:00", end: "15:00" };
+    expect(isQuiet(window, "fi", new Date("2026-11-23T11:00:00Z"))).toBe(true);
+    expect(isQuiet(window, "dk", new Date("2026-11-23T11:00:00Z"))).toBe(false);
+  });
+  it("lowers the priority to 2 but keeps the push", () => {
+    expect(quietPriority({ title: "x", priority: 4 as const }, true).priority).toBe(2);
+    expect(quietPriority({ title: "x", priority: 4 as const }, false).priority).toBe(4);
+    expect(quietPriority({ title: "x" } as { title: string; priority?: 1 | 2 | 3 | 4 | 5 }, true).priority).toBe(2);
+  });
+});
+

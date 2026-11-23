@@ -52,12 +52,14 @@ const kr = (v) => (v === null || v === undefined ? "–" : LANG === "da" ? Math.
 const when = (iso) => (iso ? new Date(iso).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" }) : "–");
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-function toast(msg) {
+function toast(msg, action) {
   const t = $("toast");
-  t.textContent = tr(msg);
+  t.replaceChildren(tr(msg));
+  if (action) t.append(" ", el("button", { class: "link", type: "button", "data-ro-ok": true, onclick: () => { t.classList.remove("show", "act"); action.onclick(); } }, action.label));
+  t.classList.toggle("act", !!action);
   t.classList.add("show");
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove("show"), 3500);
+  toast.timer = setTimeout(() => t.classList.remove("show", "act"), action ? 6000 : 3500);
 }
 
 async function api(path, opts = {}) {
@@ -77,16 +79,124 @@ function showErrors(box, errors) {
   box.textContent = errors && errors.length ? errors.map(tr).join("\n") : "";
 }
 
-// ---------------------------------------------------------------- tabs
-document.querySelectorAll("nav [data-tab]").forEach((b) =>
-  b.addEventListener("click", () => {
-    document.querySelectorAll("nav [data-tab]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
-    document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== `tab-${b.dataset.tab}`));
-    if (b.dataset.tab === "history") renderHistory();
-    if (b.dataset.tab === "checks") renderChecks();
-  }),
-);
-function showTab(name) { document.querySelector(`nav [data-tab="${name}"]`)?.click(); }
+// ---------------------------------------------------------------- icons and sheets
+const ICONS = {
+  home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  bell: '<path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+  alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  ext: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  inbox: '<path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>',
+};
+function icon(name, cls = "icon") {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24");
+  s.setAttribute("class", cls);
+  s.setAttribute("aria-hidden", "true");
+  s.innerHTML = ICONS[name] || ""; // constant markup above, never data
+  return s;
+}
+
+const sheet = $("sheet");
+sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.close(); }); // click on the backdrop
+/** A dialog: a bottom sheet on a phone, centred on a computer. Replaces confirm() and the old inline details. */
+function openSheet(title, body, actions = [], opts = {}) {
+  sheet.className = opts.wide ? "wide" : "";
+  sheet.replaceChildren(
+    el("div", { class: "sheet-head" }, el("h2", { id: "sheet-title", translate: opts.titleNoTr ? "no" : null }, title),
+      el("button", { class: "x", type: "button", "aria-label": "Luk", "data-ro-ok": true, onclick: () => sheet.close() }, "×")),
+    el("div", { class: "sheet-body" }, ...[body].flat().filter(Boolean)),
+    actions.length ? el("div", { class: "sheet-foot" }, ...actions) : null);
+  if (!sheet.open) sheet.showModal();
+  sheet.querySelector(".sheet-body").scrollTop = 0;
+}
+/** Asks before an important step. Resolves true only if the user chose the action. */
+function ask(text, { ok = "Fortsæt", danger = false, title = "Er du sikker?" } = {}) {
+  return new Promise((resolve) => {
+    let answer = false;
+    const done = () => { sheet.removeEventListener("close", done); resolve(answer); };
+    openSheet(title, el("p", { style: "margin:0" }, text), [
+      el("button", { class: "btn", type: "button", "data-ro-ok": true, onclick: () => sheet.close() }, "Annuller"),
+      el("button", { class: `btn ${danger ? "danger" : "primary"}`, type: "button", onclick: () => { answer = true; sheet.close(); } }, ok)]);
+    sheet.addEventListener("close", done);
+  });
+}
+
+// ---------------------------------------------------------------- navigation
+// Four sections; Settings has its own menu. The address keeps the place (#criteria, #settings/notify),
+// so a reload or the phone's back gesture works.
+const TABS = ["feed", "applications", "criteria", "settings"];
+const SUBS = ["applicant", "message", "sources", "notify", "history", "checks", "general"];
+const LEGACY = { overview: "feed", listings: "feed", notify: "settings/notify", applicant: "settings/applicant", message: "settings/message",
+  sources: "settings/sources", history: "settings/history", checks: "settings/checks" };
+let currentSub = "applicant";
+
+function showTab(route) {
+  const target = `#${LEGACY[route] || route}`;
+  if (location.hash === target) applyRoute(); else location.hash = target;
+}
+function applyRoute() {
+  let [tab, sub] = (LEGACY[location.hash.slice(1)] || location.hash.slice(1)).split("/");
+  if (!TABS.includes(tab)) tab = "feed";
+  document.querySelectorAll("#tabs [data-tab]").forEach((b) => {
+    const on = b.dataset.tab === tab;
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
+  });
+  const changed = $(`tab-${tab}`).hidden || (tab === "settings" && sub && sub !== currentSub);
+  for (const t of TABS) $(`tab-${t}`).hidden = t !== tab;
+  if (tab === "settings") showSub(sub || currentSub);
+  if (changed) window.scrollTo(0, 0);
+  if (tab === "applications" && appsView === "insights" && state.overview) renderCharts(state.overview);
+  if (tab === "criteria" && criteriaZip) showMap("map-criteria", criteriaZip);
+  if (tab === "feed" && feedView === "map") showMap("map-feed");
+}
+function showSub(sub) {
+  const btn = document.querySelector(`#subnav [data-sub="${sub}"]`);
+  if (!SUBS.includes(sub) || !btn || btn.hidden) sub = "applicant";
+  currentSub = sub;
+  document.querySelectorAll("#subnav [data-sub]").forEach((b) => (b.dataset.sub === sub ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
+  for (const x of SUBS) $(`sub-${x}`).hidden = x !== sub;
+  if (sub === "history") renderHistory();
+  if (sub === "checks") renderChecks();
+  if (sub === "notify" && state.settings) renderNotifyConnect();
+}
+window.addEventListener("hashchange", applyRoute);
+document.querySelectorAll("#tabs [data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+document.querySelectorAll("#subnav [data-sub]").forEach((b) => b.addEventListener("click", () => showTab(`settings/${b.dataset.sub}`)));
+// Arrow keys move between the main tabs (WAI-ARIA tabs pattern).
+$("tabs").addEventListener("keydown", (e) => {
+  const tabs = [...document.querySelectorAll("#tabs [data-tab]")];
+  const i = tabs.indexOf(document.activeElement);
+  if (i < 0) return;
+  const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (next === undefined) return;
+  e.preventDefault();
+  const b = tabs[(next + tabs.length) % tabs.length];
+  b.focus();
+  showTab(b.dataset.tab);
+});
+
+let feedView = "list";
+document.querySelectorAll("#feed-view [data-view]").forEach((b) => b.addEventListener("click", () => {
+  feedView = b.dataset.view;
+  document.querySelectorAll("#feed-view [data-view]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+  $("feed-list").hidden = feedView !== "list";
+  $("feed-mapbox").hidden = feedView !== "map";
+  if (feedView === "map") showMap("map-feed");
+}));
+
+let appsView = "board";
+document.querySelectorAll("#apps-view [data-view]").forEach((b) => b.addEventListener("click", () => {
+  appsView = b.dataset.view;
+  document.querySelectorAll("#apps-view [data-view]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+  $("apps-board").hidden = appsView !== "board";
+  $("apps-insights").hidden = appsView !== "insights";
+  if (appsView === "insights" && state.overview) renderCharts(state.overview);
+}));
 
 const BANNERS = {
   demo: () => PUBLIC_DEMO
@@ -99,8 +209,6 @@ function renderMode() {
   document.body.dataset.mode = MODE;
   document.body.classList.toggle("readonly", READONLY);
   document.querySelectorAll("#modes [data-mode]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === MODE)));
-  $("modes").hidden = PUBLIC_DEMO;
-  $("logout").hidden = PUBLIC_DEMO;
   $("enabled").disabled = READONLY;
   const banner = $("mode-banner");
   const text = BANNERS[MODE]?.();
@@ -109,11 +217,11 @@ function renderMode() {
     banner.replaceChildren(...[el("strong", {}, text[0]), tr(text[1]),
       MODE === "demo" && !READONLY ? el("button", { class: "link", onclick: resetDemo }, "Lav nye demodata") : null,
       MODE === "demo" && !READONLY ? el("a", { href: "/demo", target: "_blank", rel: "noopener" }, "Offentligt demolink") : null,
-      MODE === "test" ? el("button", { class: "link", onclick: () => showTab("checks") }, "Åbn Systemtjek") : null].filter(Boolean));
+      MODE === "test" ? el("button", { class: "link", onclick: () => showTab("settings/checks") }, "Åbn Systemtjek") : null,
+      !PUBLIC_DEMO ? el("button", { class: "link", onclick: () => setMode("live") }, "Tilbage til Live") : null].filter(Boolean));
   }
-  const checksTab = document.querySelector('nav [data-tab="checks"]');
-  checksTab.hidden = MODE !== "test";
-  if (MODE !== "test" && checksTab.getAttribute("aria-selected") === "true") showTab("overview");
+  document.querySelector('#subnav [data-sub="checks"]').hidden = MODE !== "test";
+  if (MODE !== "test" && currentSub === "checks") showTab("settings/general");
   document.title = MODE === "live" ? tr("Lejebolig agent") : `${tr("Lejebolig agent")} · ${MODE === "demo" ? "demo" : "test"}`;
 }
 
@@ -126,16 +234,15 @@ async function setMode(mode) {
   delete $("checks").dataset.ready;
   $("checks").replaceChildren();
   renderMode();
-  try { await load(); await loadSettings(); } catch (e) { toast(`Kunne ikke hente data: ${e.message}`); }
-  if (document.querySelector('nav [data-tab="history"]').getAttribute("aria-selected") === "true") renderHistory();
+  await refresh();
+  if (currentSub === "history" && !$("tab-settings").hidden) renderHistory();
 }
-document.querySelectorAll("#modes [data-mode]").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
 
 async function resetDemo() {
-  if (!confirm("Lav nye demodata? Demodatabasen tømmes og fyldes igen af den rigtige agent med opdigtede boliger (tager 1–3 minutter i GitHub Actions). Dine rigtige data røres ikke.")) return;
+  if (!(await ask("Lav nye demodata? Demodatabasen tømmes og fyldes igen af den rigtige agent med opdigtede boliger (tager 1–3 minutter i GitHub Actions). Dine rigtige data røres ikke.", { ok: "Lav nye demodata" }))) return;
   const res = await api("/demo/reset", { method: "POST", body: {} });
   toast(res.ok ? "Demodata laves nu. Siden opdateres om lidt." : (res.errors || ["Kunne ikke starte"]).join("; "));
-  if (res.ok) setTimeout(() => load().catch(() => {}), 90_000);
+  if (res.ok) setTimeout(() => refresh(), 90_000);
 }
 
 // ---------------------------------------------------------------- overview
@@ -156,8 +263,9 @@ function renderKpis(o) {
   $("source-chips").replaceChildren(...o.active.map((a) => {
     const cls = !a.enabled ? "" : a.failures >= 5 ? "bad" : a.failures ? "warn" : "ok";
     const mode = a.mode === "http" ? (a.live ? "sender" : "prøvekørsel") : "kun push";
-    return el("li", {}, el("span", { class: `dot ${cls}`, title: a.failures ? `${a.failures} fejl i træk` : "ok" }),
-      el("a", { href: a.url, target: "_blank", rel: "noopener" }, a.landlord),
+    return el("li", {}, el("span", { class: `dot ${cls}`, "aria-hidden": "true" }),
+      el("span", {}, el("a", { href: a.url, target: "_blank", rel: "noopener", translate: "no" }, a.landlord), " ",
+        el("span", { class: `small ${a.failures ? "errors" : "muted"}` }, !a.enabled ? "" : a.failures ? `${a.failures} fejl i træk` : "OK")),
       el("span", { class: "muted" }, a.enabled ? `${a.open} ledige` : "slået fra"),
       el("span", { class: `badge ${a.mode === "http" ? (a.live ? "ok" : "") : "muted"}` }, mode));
   }));
@@ -168,13 +276,24 @@ function renderViewings(o) {
   $("viewings").replaceChildren(rows.length
     ? el("table", {}, ...rows.map((v) => el("tr", {},
         el("td", { class: "nowrap" }, new Date(v.viewing_at).toLocaleString(LOCALE, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })),
-        el("td", {}, v.url ? el("a", { href: v.url, target: "_blank", rel: "noopener" }, v.address || v.title || v.listing_id) : v.listing_id),
-        el("td", { class: "muted hide-sm" }, v.source),
+        el("td", { translate: "no" }, v.url ? el("a", { href: v.url, target: "_blank", rel: "noopener" }, v.address || v.title || v.listing_id) : v.listing_id),
+        el("td", { class: "muted hide-sm", translate: "no" }, v.source),
         el("td", {}, v.status === "sent" ? el("span", { class: "badge ok" }, "booket") : el("span", { class: "badge warn" }, "sendes")))))
     : el("p", { class: "muted" }, "Ingen bookede fremvisninger."));
 }
 
 function weekLabels(weeks) { return weeks.map((w) => `uge ${Number(w.split("-")[1])}`); }
+
+/** Shows the chart, or a short text when there is nothing to show yet. The text also labels the canvas for screen readers. */
+function chartState(id, hasData, label) {
+  const canvas = $(id), box = canvas.parentElement;
+  canvas.hidden = !hasData;
+  canvas.setAttribute("aria-label", tr(label));
+  let empty = box.querySelector(".chart-empty");
+  if (!hasData && !empty) box.append(empty = el("div", { class: "chart-empty" }, "Ingen data endnu. Grafen fyldes, når agenten har set nogle boliger."));
+  if (empty) empty.hidden = hasData;
+  return hasData;
+}
 
 function chart(id, config) {
   if (!window.Chart) return;
@@ -193,7 +312,7 @@ const PALETTE = ["--ok", "--accent", "--warn", "--muted", "--bad"];
 function renderCharts(o) {
   const weeks = [...new Set([...o.weekly.map((r) => r.week), ...o.rejected_weekly.map((r) => r.week)])].sort();
   const series = (bucket) => weeks.map((w) => o.weekly.find((r) => r.week === w && r.bucket === bucket)?.n || 0);
-  chart("chart-weekly", {
+  if (chartState("chart-weekly", weeks.length > 0, `Boliger pr. uge de seneste ${weeks.length} uger, fordelt på resultat.`)) chart("chart-weekly", {
     type: "bar", stacked: true,
     data: { labels: weekLabels(weeks), datasets: [
       ...BUCKETS.map(([b, label], i) => ({ label, data: series(b), backgroundColor: css(PALETTE[i]), stack: "a" })),
@@ -201,18 +320,18 @@ function renderCharts(o) {
     ] },
   });
   const bins = Array.from({ length: 10 }, (_, i) => o.scores.find((s) => s.bin === i)?.n || 0);
-  chart("chart-scores", { type: "bar", data: { labels: bins.map((_, i) => `${i * 10}–${i * 10 + 9}`), datasets: [{ label: "Boliger", data: bins, backgroundColor: css("--accent") }] }, options: { plugins: { legend: { display: false } } } });
+  if (chartState("chart-scores", bins.some(Boolean), `Score-fordeling for ${bins.reduce((a, b) => a + b, 0)} vurderede boliger.`)) chart("chart-scores", { type: "bar", data: { labels: bins.map((_, i) => `${i * 10}–${i * 10 + 9}`), datasets: [{ label: "Boliger", data: bins, backgroundColor: css("--accent") }] }, options: { plugins: { legend: { display: false } } } });
 
   const secs = o.timing.map((t) => t.seconds).sort((a, b) => a - b);
   const median = secs.length ? secs[Math.floor(secs.length / 2)] : null;
   const edges = [30, 60, 120, 180, 300, 600, Infinity];
   const labels = ["< 30 s", "30–60 s", "1–2 min", "2–3 min", "3–5 min", "5–10 min", "> 10 min"];
   const counts = edges.map((e, i) => secs.filter((s) => s < e && (i === 0 || s >= edges[i - 1])).length);
-  chart("chart-timing", { type: "bar", data: { labels, datasets: [{ label: "Kørsler", data: counts, backgroundColor: css("--ok") }] }, options: { plugins: { legend: { display: false } } } });
+  if (chartState("chart-timing", secs.length > 0, median === null ? "Ingen målinger endnu." : `Median ${Math.round(median)} sek. over ${secs.length} kørsler.`)) chart("chart-timing", { type: "bar", data: { labels, datasets: [{ label: "Kørsler", data: counts, backgroundColor: css("--ok") }] }, options: { plugins: { legend: { display: false } } } });
   $("timing-summary").textContent = tr(median === null ? "Ingen målinger endnu." : `Median ${Math.round(median)} sek. over ${secs.length} kørsler.`);
 
   const sources = [...new Set(o.by_source.map((r) => r.source))].sort();
-  chart("chart-sources", { type: "bar", stacked: true, data: { labels: sources, datasets: BUCKETS.map(([b, label], i) => ({ label, data: sources.map((s) => o.by_source.find((r) => r.source === s && r.bucket === b)?.n || 0), backgroundColor: css(PALETTE[i]) })) } });
+  if (chartState("chart-sources", sources.length > 0, `Resultater pr. hjemmeside for ${sources.length} hjemmesider.`)) chart("chart-sources", { type: "bar", stacked: true, data: { labels: sources, datasets: BUCKETS.map(([b, label], i) => ({ label, data: sources.map((s) => o.by_source.find((r) => r.source === s && r.bucket === b)?.n || 0), backgroundColor: css(PALETTE[i]) })) } });
 }
 
 function outcomeBadge(outcome) {
@@ -223,64 +342,336 @@ function outcomeBadge(outcome) {
 function renderEvents(o) {
   $("events").replaceChildren(
     el("tr", {}, el("th", {}, "Tid"), el("th", {}, "Hjemmeside"), el("th", {}, "Bolig"), el("th", {}, "Hændelse")),
-    ...o.events.map((e) => el("tr", {}, el("td", {}, when(e.at)), el("td", {}, e.source),
-      el("td", {}, e.url ? el("a", { href: e.url, target: "_blank", rel: "noopener" }, e.title || e.listing_id) : e.listing_id),
+    ...o.events.map((e) => el("tr", {}, el("td", {}, when(e.at)), el("td", { translate: "no" }, e.source),
+      el("td", { translate: "no" }, e.url ? el("a", { href: e.url, target: "_blank", rel: "noopener" }, e.title || e.listing_id) : e.listing_id),
       el("td", {}, outcomeBadge(e.kind)))),
   );
 }
 
-function renderListings() {
+// ---------------------------------------------------------------- feed: status, "needs you", listing cards
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function ago(iso) {
+  if (!iso) return null;
+  const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
+  return min < 1 ? "lige nu" : min < 60 ? `for ${min} min. siden` : min < 48 * 60 ? `for ${Math.round(min / 60)} t. siden` : `for ${Math.round(min / 1440)} dage siden`;
+}
+const sendingSources = (o) => o.active.filter((a) => a.enabled && a.live && a.mode === "http");
+const sendsForReal = (o) => o.enabled && !o.dry_run && !o.force_dry_run && sendingSources(o).length > 0;
+
+function renderStatus(o) {
+  const followed = o.active.filter((a) => a.enabled);
+  const broken = followed.filter((a) => a.failures >= 5).length;
+  const minutes = o.last_check ? (Date.now() - Date.parse(o.last_check)) / 60_000 : Infinity;
+  const healthy = o.enabled && minutes < 10 && !broken;
+  const live = sendingSources(o).length;
+  const sending = !o.enabled ? "Agenten er slået fra" : sendsForReal(o) ? `Søger automatisk på ${plural(live, "hjemmeside", "hjemmesider")}` : "Prøvekørsel: intet sendes";
+  const checked = !o.enabled ? "Tjekker ikke" : o.last_check ? `Tjekket ${ago(o.last_check)}` : "Ikke tjekket endnu";
+  $("status").replaceChildren(el("button", { class: "status", type: "button", "data-ro-ok": true, onclick: openSendingSheet, "aria-haspopup": "dialog" },
+    el("span", { class: "part" }, el("span", { class: `dot ${healthy ? "ok" : o.enabled ? "warn" : ""}`, "aria-hidden": "true" }),
+      `Følger ${plural(followed.length, "hjemmeside", "hjemmesider")}`, broken ? el("span", { class: "badge bad" }, `${broken} fejler`) : null),
+    el("span", { class: "sep", "aria-hidden": "true" }, "·"),
+    el("span", { class: "part" }, icon("clock"), checked),
+    el("span", { class: "sep", "aria-hidden": "true" }, "·"),
+    el("span", { class: "part" }, icon("shield"), sending),
+    el("span", { class: "more" }, "Sådan sender agenten ›")));
+}
+
+/** The one place that explains (and changes) whether applications really go out. */
+function openSendingSheet() {
   const o = state.overview;
   if (!o) return;
-  const f = $("listing-filter").value;
-  const groups = { interesting: ["submitted", "dry_run", "match"], skipped: ["filtered", "low_score", "stopped", "skipped"], error: ["error", "submit_failed"] };
-  const rows = o.listings.filter((l) => f === "all" || (groups[f] || [f]).includes(l.outcome));
-  $("listings").replaceChildren(
-    el("tr", {}, ...["Opdaget", "Bolig", "Område", "Pris i alt", "m²", "Vær.", "Score", "Resultat", "Udlejers svar"].map((h, i) => el("th", { class: i > 2 && i < 7 ? "num" : (i === 2 ? "hide-sm" : null) }, h))),
-    ...rows.map((l) => {
-      const select = el("select", { "aria-label": "Udlejers svar", onchange: async (ev) => {
-        await api("/listings/status", { method: "POST", body: { source: l.source, id: l.id, status: ev.target.value || null } });
-        toast("Status gemt");
-        load();
-      } }, ...Object.entries(LANDLORD).map(([v, t]) => el("option", { value: v, selected: (l.landlord_status || "") === v ? "" : null }, t)));
-      select.value = l.landlord_status || "";
-      const details = el("tr", { hidden: true }, el("td", { colspan: 9 }));
-      const toggle = async () => {
-        details.hidden = !details.hidden;
-        if (details.hidden || details.dataset.loaded) return;
-        const events = await api(`/listing?source=${encodeURIComponent(l.source)}&id=${encodeURIComponent(l.id)}`);
-        details.dataset.loaded = "1";
-        details.firstChild.replaceChildren(...events.map((e) => {
-          const d = e.data || {};
-          const proposal = d.proposal;
-          return el("div", { style: "margin:6px 0" }, el("strong", {}, when(e.at)), " ", outcomeBadge(e.kind),
-            d.seconds !== undefined ? el("span", { class: "muted" }, ` ${Math.round(d.seconds)} sek. efter opdagelse`) : null,
-            d.summary ? el("div", { class: "preview" }, d.summary.join("\n")) : null,
-            proposal ? el("div", {}, el("p", {}, `LLM-forslag (${proposal.confidence}/100): ${proposal.purpose}`),
-              ...(proposal.problems || []).map((x) => el("p", { class: "errors" }, x)),
-              proposal.summary?.length ? el("div", { class: "preview" }, proposal.summary.join("\n")) : null,
-              el("pre", { class: "preview" }, JSON.stringify(proposal.submit, null, 2))) : null);
-        }));
-      };
-      return [el("tr", {},
-        el("td", {}, when(l.detected_at), el("div", {}, el("button", { class: "btn small", "data-ro-ok": true, onclick: toggle }, "Detaljer"))),
-        el("td", {}, el("a", { href: l.url, target: "_blank", rel: "noopener" }, l.title || l.address || l.id), el("div", { class: "muted" }, l.source),
-          l.reason ? el("div", { class: "muted", title: l.reason }, l.reason.length > 120 ? l.reason.slice(0, 117) + "…" : l.reason) : null),
-        el("td", { class: "hide-sm" }, [l.zip, l.city].filter(Boolean).join(" ")),
-        el("td", { class: "num" }, kr(l.total_rent ?? l.rent)), el("td", { class: "num" }, l.m2 ?? "–"), el("td", { class: "num" }, l.rooms ?? "–"),
-        el("td", { class: "num" }, l.score ?? "–"),
-        el("td", {}, outcomeBadge(l.outcome), l.submitted_at ? el("div", { class: "muted" }, when(l.submitted_at)) : null),
-        el("td", {}, select)), details];
-    }).flat(),
-  );
-  if (!rows.length) $("listings").append(el("tr", {}, el("td", { colspan: 9, class: "muted" }, "Ingen boliger her endnu.")));
+  const prof = state.settings ? currentProfile() : null;
+  const sources = state.settings ? currentSources() : [];
+  const auto = sources.filter((s) => s.submit?.mode === "http" && !submitProblem(s));
+  const live = new Set(prof?.limits?.live_sources || []);
+  const layer = (ok, title, text, control) => el("li", {}, el("span", { class: `n ${ok ? "ok" : "off"}`, "aria-hidden": "true" }, ok ? "✓" : "–"),
+    el("div", {}, el("strong", {}, title), el("div", { class: "muted" }, text), control || null));
+  const dryBox = el("label", { class: "check", style: "margin-top:6px" }, el("input", { type: "checkbox", checked: o.dry_run, onchange: async (e) => {
+    e.target.checked = o.dry_run;
+    if (await setDryRun(!o.dry_run)) openSendingSheet();
+  } }), "Prøvekørsel for alle (intet sendes)");
+  const siteList = auto.length ? el("div", { style: "margin-top:6px" }, ...auto.map((src) => el("label", { class: "check" },
+    el("input", { type: "checkbox", checked: live.has(src.name), onchange: async (e) => {
+      e.target.checked = live.has(src.name);
+      if (await setLiveSource(src, !live.has(src.name))) openSendingSheet();
+    } }), el("span", { translate: "no" }, src.landlord || src.name))))
+    : el("p", { class: "muted small" }, "Ingen af dine hjemmesider kan sende selv. Agenten sender en push, og du søger selv.");
+  const result = sendsForReal(o)
+    ? `Lige nu søger agenten automatisk på ${plural(sendingSources(o).length, "hjemmeside", "hjemmesider")}. Andre steder får du en push og søger selv.`
+    : "Lige nu sendes der ingen ansøgninger. Du får en push, når agenten ville have søgt, og søger selv.";
+  openSheet("Sådan sender agenten", [
+    el("p", { style: "margin:0" }, "En ansøgning sendes kun, når alt nedenfor er slået til. Ellers får du en push og søger selv."),
+    el("ol", { class: "layers" },
+      layer(o.enabled, "Agenten er aktiv", o.enabled ? "Kontakten Aktiv øverst er slået til." : "Kontakten Aktiv øverst er slået fra. Intet tjekkes, og intet sendes."),
+      layer(!o.dry_run, "Prøvekørsel er slået fra", o.dry_run ? "Agenten forbereder ansøgningen og viser den i en push, men sender ikke." : "Agenten må sende rigtige ansøgninger.", READONLY || !prof ? null : dryBox),
+      layer(live.size > 0, "Send for alvor pr. hjemmeside", "Kun hjemmesider, du har valgt her, får rigtige ansøgninger. Agenten læser annoncesiden før hver afsendelse og stopper med en push ved captcha eller en ændret formular.", READONLY || !prof ? null : siteList),
+      o.force_dry_run ? layer(false, "Låst af Workeren", "FORCE_DRY_RUN er sat på Workeren, så intet sendes, uanset hvad der står her.") : null),
+    el("p", { class: "notice", style: "margin:0" }, result),
+  ], [el("button", { class: "btn", type: "button", "data-ro-ok": true, onclick: () => sheet.close() }, "Luk")]);
 }
-$("listing-filter").addEventListener("change", renderListings);
+
+async function setDryRun(on) {
+  if (!on && !(await ask("Slå prøvekørsel fra? Hjemmesider med “Send for alvor” kan så sende rigtige ansøgninger.", { ok: "Slå prøvekørsel fra", danger: true }))) return false;
+  const p = currentProfile();
+  p.limits = { ...p.limits, dry_run: on };
+  return saveSetting("profile", p, $("toast"));
+}
+async function setLiveSource(src, on) {
+  if (on && !(await ask(`Tillad rigtige ansøgninger til ${src.landlord || src.name}? (Prøvekørsel skal også være slået fra.)`, { ok: "Tillad", danger: true }))) return false;
+  const p = currentProfile();
+  const set = new Set(p.limits?.live_sources || []);
+  if (on) set.add(src.name); else set.delete(src.name);
+  p.limits = { ...p.limits, live_sources: [...set] };
+  return saveSetting("profile", p, $("toast"));
+}
+
+async function setStatus(l, status) {
+  try {
+    await api("/listings/status", { method: "POST", body: { source: l.source, id: l.id, status: status || null } });
+    toast("Status gemt");
+    await load();
+    return true;
+  } catch (e) {
+    toast(`Status blev ikke gemt: ${e.message}`);
+    return false;
+  }
+}
+function statusSelect(l) {
+  const select = el("select", { "aria-label": "Udlejers svar", onchange: (ev) => setStatus(l, ev.target.value) },
+    ...Object.entries(LANDLORD).map(([v, t]) => el("option", { value: v }, v ? t : "Intet svar endnu")));
+  select.value = l.landlord_status || "";
+  return select;
+}
+
+const NEEDS_YOU = ["match", "stopped", "submit_failed"];
+function renderNeeds(o) {
+  const since = Date.now() - 7 * 86_400_000;
+  const apply = o.listings.filter((l) => NEEDS_YOU.includes(l.outcome) && !l.landlord_status && !l.dismissed && Date.parse(l.detected_at || l.updated_at) > since);
+  const broken = o.active.filter((a) => a.enabled && a.failures >= 5);
+  const soon = (o.viewings || []).filter((v) => { const t = Date.parse(v.viewing_at) - Date.now(); return t > 0 && t < 2 * 86_400_000; });
+  const items = [
+    ...soon.map((v) => el("li", {}, icon("calendar"), el("div", { class: "what" },
+      el("strong", { translate: "no" }, v.address || v.title || v.listing_id),
+      el("span", { class: "muted" }, `Fremvisning ${new Date(v.viewing_at).toLocaleString(LOCALE, { weekday: "long", hour: "2-digit", minute: "2-digit" })}`)),
+      v.url ? el("a", { class: "btn small", href: v.url, target: "_blank", rel: "noopener" }, "Åbn annoncen") : null)),
+    ...apply.slice(0, 6).map((l) => el("li", {}, icon("alert"), el("div", { class: "what" },
+      el("strong", { translate: "no" }, l.title || l.address || l.id),
+      el("span", { class: "muted" }, l.outcome === "match" ? "Søg selv: hjemmesiden sender ikke automatisk" : l.outcome === "stopped" ? "Søg selv: agenten stoppede (fx captcha)" : "Søg selv: afsendelsen fejlede")),
+      el("a", { class: "btn small primary", href: l.url, target: "_blank", rel: "noopener" }, "Åbn annoncen"),
+      READONLY ? null : el("button", { class: "btn small", type: "button", onclick: () => setStatus(l, "applied_manually") }, "Jeg har søgt"))),
+    ...broken.map((a) => el("li", {}, icon("alert"), el("div", { class: "what" },
+      el("strong", { translate: "no" }, a.landlord), el("span", { class: "muted" }, `Hjemmesiden fejler: ${a.failures} fejl i træk`)),
+      el("button", { class: "btn small", type: "button", "data-ro-ok": true, onclick: () => showTab("settings/sources") }, "Se hjemmesider"))),
+  ];
+  $("needs").replaceChildren(items.length ? el("div", { class: "needs" }, el("h2", {}, `Kræver dig (${items.length})`), el("ul", {}, ...items)) : "");
+}
+
+const outcomeIn = (...kinds) => (l) => !l.dismissed && kinds.includes(l.outcome);
+const FEED_FILTERS = [
+  ["relevant", "Relevante", outcomeIn("submitted", "dry_run", "match", "stopped", "submit_failed")],
+  ["starred", "★ Stjernemarkerede", (l) => !!l.starred],
+  ["all", "Alle", (l) => !l.dismissed],
+  ["submitted", "Søgt", outcomeIn("submitted")],
+  ["dry_run", "Ville søge", outcomeIn("dry_run")],
+  ["match", "Søg selv", outcomeIn("match", "stopped")],
+  ["skipped", "Sprunget over", outcomeIn("filtered", "low_score", "skipped")],
+  ["error", "Fejl", outcomeIn("error", "submit_failed")],
+  ["hidden", "Skjulte", (l) => !!l.dismissed],
+];
+
+/** Star or hide a listing (also by swiping a card right or left). Hiding can be undone from the toast. */
+async function markListing(l, patch) {
+  const before = { starred: l.starred, dismissed: l.dismissed };
+  Object.assign(l, Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v ? 1 : 0])));
+  renderFeed(); renderNeeds(state.overview);
+  try {
+    await api("/listings/mark", { method: "POST", body: { source: l.source, id: l.id, ...patch } });
+  } catch (e) {
+    Object.assign(l, before); renderFeed(); renderNeeds(state.overview);
+    toast(`Kunne ikke gemme: ${e.message}`);
+    return;
+  }
+  if (patch.dismissed) toast("Boligen er skjult", { label: tr("Fortryd"), onclick: () => markListing(l, { dismissed: false }) });
+  else if (patch.starred) toast("Stjernemarkeret");
+}
+
+/** Swipe right to star, left to hide (touch only; buttons do the same with a mouse). */
+function swipeable(card, l) {
+  if (READONLY) return;
+  let x0 = null, y0 = 0, dx = 0, id = null;
+  card.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") return; x0 = e.clientX; y0 = e.clientY; dx = 0; id = e.pointerId; });
+  card.addEventListener("pointermove", (e) => {
+    if (x0 === null || e.pointerId !== id) return;
+    dx = e.clientX - x0;
+    if (Math.abs(e.clientY - y0) > Math.abs(dx) && Math.abs(dx) < 12) { x0 = null; return; } // a vertical scroll
+    if (Math.abs(dx) > 12) { card.classList.add("swiping"); card.style.transform = `translateX(${dx}px)`; card.dataset.swipe = dx > 0 ? "star" : "hide"; }
+  });
+  const end = () => {
+    if (x0 === null) return;
+    x0 = null;
+    card.classList.remove("swiping");
+    card.style.transform = "";
+    delete card.dataset.swipe;
+    if (dx > 90) markListing(l, { starred: !l.starred });
+    else if (dx < -90) markListing(l, { dismissed: true });
+    if (Math.abs(dx) > 12) card.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true });
+  };
+  card.addEventListener("pointerup", end);
+  card.addEventListener("pointercancel", end);
+}
+let feedFilter = (() => { try { return localStorage.getItem("bolig-feed") || "relevant"; } catch { return "relevant"; } })();
+let feedLimit = 30;
+
+function listingFacts(l) {
+  return [l.m2 ? `${l.m2} m²` : null, l.rooms ? `${l.rooms} ${tr("vær.")}` : null, [l.zip, l.city].filter(Boolean).join(" ") || null].filter(Boolean).join(" · ");
+}
+function priceNode(l) {
+  const total = l.total_rent ?? null, price = total ?? l.rent;
+  if (price === null || price === undefined) return el("div", { class: "price" }, el("small", {}, "Husleje ukendt"));
+  return el("div", { class: "price" }, kr(price), el("small", {}, total !== null ? " / md. i alt" : " / md. + aconto"));
+}
+function stateLine(l) {
+  const parts = [outcomeBadge(l.outcome)];
+  if (l.outcome === "submitted") parts.push(el("span", { class: "muted" }, l.seconds ? `${Math.round(l.seconds)} sek. efter opdagelse` : when(l.submitted_at)));
+  else if (l.reason && ["filtered", "low_score", "stopped", "skipped", "error", "submit_failed"].includes(l.outcome)) parts.push(el("span", { class: "muted", translate: "no" }, l.reason.length > 90 ? l.reason.slice(0, 87) + "…" : l.reason));
+  if (l.landlord_status) parts.push(el("span", { class: "badge" }, LANDLORD[l.landlord_status] || l.landlord_status));
+  return parts;
+}
+function photo(l, cls) {
+  const ph = el("div", { class: cls || "photo" }, icon("home"));
+  if (l.image) {
+    const img = el("img", { src: l.image, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
+    img.addEventListener("error", () => img.remove());
+    ph.prepend(img);
+    img.addEventListener("load", () => ph.querySelector("svg")?.remove());
+  }
+  return ph;
+}
+function listingCard(l) {
+  const ph = l.image ? photo(l) : null;
+  const score = l.score !== null && l.score !== undefined ? el("span", { class: "score-chip", title: "LLM-score fra 0 til 100" }, `Score ${l.score}`) : null;
+  const open = el("button", { type: "button", class: "open", "data-ro-ok": true, onclick: () => openListing(l), "aria-label": `${tr("Detaljer")}: ${l.title || l.address || l.id}` }, ph,
+    el("div", { class: "body" }, el("div", { class: "price-row" }, priceNode(l), score),
+      el("div", { class: "title", translate: "no" }, l.title || l.address || l.id),
+      el("div", { class: "meta", translate: "no" }, listingFacts(l)),
+      el("div", { class: "meta" }, l.available_from ? `Ledig fra ${displayDate(l.available_from)}` : `Opdaget ${ago(l.detected_at || l.updated_at)}`)));
+  const act = NEEDS_YOU.includes(l.outcome) && !l.landlord_status ? el("a", { class: "btn small primary", href: l.url, target: "_blank", rel: "noopener" }, "Åbn annoncen") : null;
+  const marks = READONLY ? null : el("div", { class: "marks" },
+    el("button", { class: `btn small icon-btn${l.starred ? " on" : ""}`, type: "button", "aria-pressed": String(!!l.starred), title: l.starred ? "Fjern stjerne" : "Stjernemarkér",
+      "aria-label": l.starred ? "Fjern stjerne" : "Stjernemarkér", onclick: () => markListing(l, { starred: !l.starred }) }, l.starred ? "★" : "☆"),
+    el("button", { class: "btn small icon-btn", type: "button", title: l.dismissed ? "Vis igen" : "Skjul", "aria-label": l.dismissed ? "Vis igen" : "Skjul",
+      onclick: () => markListing(l, { dismissed: !l.dismissed }) }, l.dismissed ? "↺" : "×"));
+  const card = el("article", { class: `lcard${l.starred ? " starred" : ""}` }, open, el("div", { class: "state" }, ...stateLine(l), act, marks));
+  swipeable(card, l);
+  return card;
+}
+
+function renderFeed() {
+  const o = state.overview;
+  if (!o) return;
+  const groups = Object.fromEntries(FEED_FILTERS.map(([k, , g]) => [k, g]));
+  if (!(feedFilter in groups)) feedFilter = "relevant";
+  const count = (k) => o.listings.filter(groups[k]).length;
+  $("feed-filter").replaceChildren(...FEED_FILTERS.map(([k, label]) => el("button", { class: "chip", type: "button", "aria-pressed": String(k === feedFilter), "data-ro-ok": true,
+    onclick: () => { feedFilter = k; feedLimit = 30; try { localStorage.setItem("bolig-feed", k); } catch { /* ignore */ } renderFeed(); } },
+    label, el("span", { class: "n" }, String(count(k))))));
+  const rows = o.listings.filter(groups[feedFilter])
+    .sort((a, b) => Date.parse(b.detected_at || b.updated_at) - Date.parse(a.detected_at || a.updated_at));
+  if (!rows.length) {
+    const noSites = !o.active.length;
+    $("feed").replaceChildren(el("div", { class: "empty" }, icon("home"),
+      el("h3", {}, o.listings.length ? "Ingen boliger i dette filter" : noSites ? "Du følger ingen hjemmesider endnu" : "Ingen boliger endnu"),
+      el("p", {}, o.listings.length ? "Vælg et andet filter ovenfor." : noSites ? "Vælg de udlejere, du vil følge, så dukker nye boliger op her." : "Agenten tjekker dine hjemmesider hvert minut. Nye boliger dukker op her."),
+      !o.listings.length && !READONLY ? el("div", { class: "actions", style: "justify-content:center" },
+        noSites ? el("button", { class: "btn primary", type: "button", onclick: () => showTab("settings/sources") }, "Vælg hjemmesider") : null,
+        el("button", { class: "btn", type: "button", onclick: openWizard }, "Start opsætningsguiden")) : null));
+    return;
+  }
+  $("feed").replaceChildren(...rows.slice(0, feedLimit).map(listingCard),
+    rows.length > feedLimit ? el("div", { class: "empty", style: "border-style:solid;padding:12px" },
+      el("button", { class: "btn", type: "button", "data-ro-ok": true, onclick: () => { feedLimit += 30; renderFeed(); } }, `Vis flere (${rows.length - feedLimit} mere)`)) : null);
+}
+
+async function openListing(l) {
+  const timeline = el("ol", { class: "timeline" }, el("li", { class: "muted" }, "Henter forløbet…"));
+  const wishBox = el("div", { hidden: true });
+  const facts = [["Pris", l.total_rent ?? l.rent ? `${kr(l.total_rent ?? l.rent)}${l.total_rent != null ? " i alt" : " + aconto"} / md.` : "ukendt"],
+    ["Størrelse", [l.m2 ? `${l.m2} m²` : null, l.rooms ? `${l.rooms} ${tr("vær.")}` : null].filter(Boolean).join(" · ") || "–"],
+    ["Område", [l.zip, l.city].filter(Boolean).join(" ") || "–"],
+    ["Ledig fra", l.available_from ? displayDate(l.available_from) : "–"],
+    ["Opdaget", when(l.detected_at)], ["Hjemmeside", l.source]];
+  openSheet(l.title || l.address || l.id, [
+    l.image ? photo(l, "sheet-photo-box") : null,
+    el("dl", { class: "kv" }, ...facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", { translate: k === "Pris" || k === "Størrelse" ? null : "no" }, v)])),
+    el("div", {}, el("h3", { class: "small muted", style: "margin:0 0 4px;text-transform:uppercase;letter-spacing:.04em" }, "Resultat"),
+      el("div", { class: "actions" }, ...stateLine(l).slice(0, 1), l.score != null ? el("span", { class: "badge" }, `Score ${l.score}`) : null),
+      l.reason ? el("p", { translate: "no", style: "margin:8px 0 0" }, l.reason) : null),
+    wishBox,
+    READONLY ? null : field("Udlejers svar", statusSelect(l)),
+    el("div", {}, el("h3", { class: "small muted", style: "margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em" }, "Forløb"), timeline),
+  ], [el("a", { class: "btn primary", href: l.url, target: "_blank", rel: "noopener" }, icon("ext"), "Åbn annoncen"),
+    READONLY ? null : el("button", { class: "btn", type: "button", "aria-pressed": String(!!l.starred), onclick: () => { sheet.close(); markListing(l, { starred: !l.starred }); } }, l.starred ? "★ Fjern stjerne" : "☆ Stjernemarkér"),
+    READONLY ? null : el("button", { class: "btn", type: "button", onclick: () => { sheet.close(); markListing(l, { dismissed: !l.dismissed }); } }, l.dismissed ? "Vis igen" : "Skjul"),
+    el("button", { class: "btn", type: "button", "data-ro-ok": true, onclick: () => sheet.close() }, "Luk")].filter(Boolean), { titleNoTr: true });
+  try {
+    const events = await api(`/listing?source=${encodeURIComponent(l.source)}&id=${encodeURIComponent(l.id)}`);
+    timeline.replaceChildren(...(events.length ? events : []).map((e) => {
+      const d = e.data || {};
+      const proposal = d.proposal;
+      return el("li", {}, el("div", { class: "actions" }, el("strong", {}, when(e.at)), outcomeBadge(e.kind),
+          d.seconds !== undefined ? el("span", { class: "muted" }, `${Math.round(d.seconds)} sek. efter opdagelse`) : null),
+        d.summary ? el("div", { class: "preview small", translate: "no" }, d.summary.join("\n")) : null,
+        proposal ? el("div", {}, el("p", {}, `LLM-forslag (${proposal.confidence}/100): ${proposal.purpose}`),
+          ...(proposal.problems || []).map((x) => el("p", { class: "errors" }, x)),
+          proposal.summary?.length ? el("div", { class: "preview small", translate: "no" }, proposal.summary.join("\n")) : null,
+          el("details", {}, el("summary", {}, "Tekniske detaljer"), el("pre", { class: "preview small", translate: "no" }, JSON.stringify(proposal.submit, null, 2)))) : null);
+    }));
+    if (!events.length) timeline.replaceChildren(el("li", { class: "muted" }, "Ingen hændelser endnu."));
+    const wishes = [...events].reverse().find((e) => Array.isArray(e.data?.wishes) && e.data.wishes.length)?.data.wishes;
+    if (wishes) {
+      const mark = { yes: ["✓", "Opfyldt"], no: ["✗", "Ikke opfyldt"], unknown: ["?", "Ukendt"] };
+      wishBox.hidden = false;
+      wishBox.replaceChildren(el("h3", { class: "small muted", style: "margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em" }, "Dine ønsker"),
+        el("ul", { class: "wish-results" }, ...wishes.map((w) => {
+          const [sym, label] = mark[w.met] || mark.unknown;
+          return el("li", { class: `w-${w.met}` }, el("span", { class: "tick", "aria-label": label, title: label }, sym),
+            el("span", {}, el("span", { translate: "no" }, w.wish), w.note ? el("span", { class: "muted", translate: "no" }, ` · ${w.note}`) : null));
+        })));
+    }
+  } catch (e) {
+    timeline.replaceChildren(el("li", { class: "errors" }, `Kunne ikke hente forløbet: ${e.message}`));
+  }
+}
+
+// ---------------------------------------------------------------- applications board
+function renderBoard(o) {
+  const cols = [
+    ["Søgt", (l) => l.landlord_status === "applied_manually" || (l.outcome === "submitted" && !l.landlord_status)],
+    ["Fremvisning", (l) => l.landlord_status === "viewing"],
+    ["Tilbud", (l) => l.landlord_status === "offer"],
+    ["Afslag og takket nej", (l) => ["rejected", "declined"].includes(l.landlord_status)],
+  ];
+  $("board").replaceChildren(...cols.map(([label, test]) => {
+    const rows = o.listings.filter(test);
+    return el("div", { class: "col" }, el("h3", {}, label, el("span", { class: "n" }, String(rows.length))),
+      rows.length ? null : el("p", { class: "muted none" }, "Ingen endnu."),
+      ...rows.slice(0, 40).map((l) => el("div", { class: "mini" },
+        el("a", { href: "#", translate: "no", onclick: (e) => { e.preventDefault(); openListing(l); } }, l.title || l.address || l.id),
+        el("span", { class: "muted", translate: "no" }, [kr(l.total_rent ?? l.rent), listingFacts(l)].filter((x) => x && x !== "–").join(" · ")),
+        el("span", { class: "muted" }, when(l.landlord_status_at || l.submitted_at || l.detected_at)),
+        READONLY ? null : statusSelect(l))));
+  }));
+}
 
 $("enabled").addEventListener("change", async (ev) => {
   const enabled = ev.target.checked;
-  if (MODE === "live" && !enabled && !confirm("Slå Lejebolig agent fra? Agenten holder op med at tjekke hjemmesiderne, og der sendes hverken ansøgninger eller push.")) { ev.target.checked = true; return; }
-  await api("/switch", { method: "POST", body: { enabled } });
+  if (MODE === "live" && !enabled) {
+    ev.target.checked = true;
+    if (!(await ask("Slå Lejebolig agent fra? Agenten holder op med at tjekke hjemmesiderne, og der sendes hverken ansøgninger eller push.", { ok: "Slå fra", danger: true }))) return;
+    ev.target.checked = false;
+  }
+  try { await api("/switch", { method: "POST", body: { enabled } }); } catch (e) { ev.target.checked = !enabled; toast(`Kunne ikke gemme: ${e.message}`); return; }
+  if (state.overview) { state.overview.enabled = enabled; renderStatus(state.overview); }
   $("enabled-label").textContent = tr(enabled ? "Aktiv" : "Slået fra");
   const where = MODE === "live" ? "" : ` (kun ${MODE === "demo" ? "demo" : "test"})`;
   toast(tr(enabled ? "Lejebolig agent er slået til" : "Lejebolig agent er slået fra") + tr(where));
@@ -312,11 +703,178 @@ const list = (v) => String(v || "").split(",").map((s) => s.trim()).filter(Boole
 function field(label, input, cls) { return el("label", { class: cls }, label, input); }
 
 // ---------------------------------------------------------------- criteria
+// Copenhagen neighbourhoods as postcode ranges: tap instead of typing postcodes.
+// [name, postcodes, approximate centre, radius in metres for the map]
+const DK_AREAS = [["Indre By", "1000-1499", [55.6795, 12.5780], 1300], ["Vesterbro", "1500-1799", [55.6690, 12.5500], 1100],
+  ["Frederiksberg", "1800-2000", [55.6790, 12.5300], 1500], ["Østerbro", "2100", [55.7060, 12.5800], 1400], ["Nørrebro", "2200", [55.6960, 12.5440], 1200],
+  ["Amager", "2300", [55.6550, 12.6000], 2200], ["Nordvest", "2400", [55.7070, 12.5300], 1100], ["Sydhavn og Sydvest", "2450", [55.6500, 12.5350], 1300],
+  ["Valby", "2500", [55.6630, 12.5050], 1400], ["Brønshøj og Vanløse", "2700-2720", [55.6950, 12.4900], 1800]];
+
+/** Postcode chips that edit a comma-separated input. Only for Denmark. */
+function areaChips(input, country, onchange) {
+  if (country && country !== "dk") return null;
+  const box = el("div", { class: "area-chips", role: "group", "aria-label": "Bydele" });
+  const draw = () => {
+    const have = list(input.value);
+    box.replaceChildren(...DK_AREAS.map(([name, zip]) => el("button", { type: "button", class: "chip", "aria-pressed": String(have.includes(zip)), translate: "no",
+      onclick: () => {
+        const now = list(input.value);
+        input.value = (now.includes(zip) ? now.filter((z) => z !== zip) : [...now, zip]).join(", ");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        onchange?.();
+      } }, name)));
+  };
+  input.addEventListener("input", draw);
+  draw();
+  return box;
+}
+
+// ---------------------------------------------------------------- map
+// Leaflet and OpenStreetMap tiles, loaded only when a map is shown. Listing addresses are placed
+// by the Worker (src/geo.ts, cached in D1); the browser only loads the map tiles.
+const LEAFLET = {
+  js: ["https://unpkg.com/leaflet@1.9.4/dist/leaflet.js", "sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH"],
+  css: ["https://unpkg.com/leaflet@1.9.4/dist/leaflet.css", "sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H"],
+};
+let leafletLoading = null;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  return (leafletLoading ??= new Promise((resolve, reject) => {
+    const css = Object.assign(document.createElement("link"), { rel: "stylesheet", href: LEAFLET.css[0], integrity: LEAFLET.css[1], crossOrigin: "" });
+    const js = Object.assign(document.createElement("script"), { src: LEAFLET.js[0], integrity: LEAFLET.js[1], crossOrigin: "" });
+    js.onload = () => resolve(window.L);
+    js.onerror = () => { leafletLoading = null; reject(new Error("kortet kunne ikke hentes")); };
+    document.head.append(css, js);
+  }));
+}
+
+let activeCache = { data: null, at: 0, loading: null };
+function loadActive(force = false) {
+  if (!force && activeCache.data && Date.now() - activeCache.at < 5 * 60_000) return Promise.resolve(activeCache.data);
+  return (activeCache.loading ??= api("/active")
+    .then((d) => { activeCache = { data: d, at: Date.now(), loading: null }; return d; })
+    .catch((e) => { activeCache.loading = null; throw e; }));
+}
+
+const maps = {};
+const zipCentres = {};
+/** Shows a map in `id`: the open listings on the followed websites, and (with an input) the chosen areas, which a click on the map toggles. */
+async function showMap(id, input = null) {
+  const box = $(id);
+  if (!box || box.offsetParent === null) return;
+  let m = maps[id];
+  if (!m) {
+    try { await loadLeaflet(); } catch (e) { box.replaceChildren(el("div", { class: "chart-empty" }, "Kortet kunne ikke hentes. Tjek din forbindelse, og prøv igen.")); return; }
+    const map = L.map(box, { scrollWheelZoom: false, tap: true }).setView([55.68, 12.565], 12);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin",
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(map);
+    m = maps[id] = { map, areas: L.layerGroup().addTo(map), dots: L.layerGroup().addTo(map), fitted: false, input: null, tries: 0 };
+    map.on("click", (e) => { if (m.input && !READONLY) pickArea(m, e.latlng); });
+  }
+  if (input && m.input !== input) {
+    m.input = input;
+    input.addEventListener("input", () => { drawAreas(m); if (activeCache.data) drawActive(m, id); });
+  }
+  setTimeout(() => m.map.invalidateSize(), 60);
+  drawAreas(m);
+  await drawActive(m, id);
+}
+
+async function drawAreas(m) {
+  m.areas.clearLayers();
+  if (!m.input) return;
+  const zips = list(m.input.value);
+  const missing = zips.filter((z) => !DK_AREAS.some((a) => a[1] === z) && !(z.split("-")[0] in zipCentres));
+  if (missing.length) {
+    try { Object.assign(zipCentres, await api(`/geo/zip?codes=${encodeURIComponent(missing.map((z) => z.split("-")[0]).join(","))}&country=${currentProfile().country || "dk"}`)); } catch { /* areas without a place are just not drawn */ }
+  }
+  const accent = css("--accent");
+  for (const z of zips) {
+    const known = DK_AREAS.find((a) => a[1] === z);
+    const centre = known ? known[2] : zipCentres[z.split("-")[0]] && [zipCentres[z.split("-")[0]].lat, zipCentres[z.split("-")[0]].lon];
+    if (!centre) continue;
+    L.circle(centre, { radius: known ? known[3] : 900, color: accent, weight: 2, fillColor: accent, fillOpacity: 0.12 })
+      .bindTooltip(known ? `${known[0]} (${z})` : z, { direction: "top" }).addTo(m.areas);
+  }
+}
+
+async function pickArea(m, latlng) {
+  let r;
+  try { r = await api(`/geo/reverse?lat=${latlng.lat.toFixed(5)}&lon=${latlng.lng.toFixed(5)}`); } catch (e) { toast(`Kunne ikke finde postnummeret: ${e.message}`); return; }
+  if (!r.zip) { toast("Der er intet postnummer her"); return; }
+  const area = DK_AREAS.find(([, z]) => zipMatches(r.zip, [z]));
+  const code = area ? area[1] : r.zip;
+  const now = list(m.input.value);
+  const on = !now.includes(code);
+  m.input.value = (on ? [...now, code] : now.filter((z) => z !== code)).join(", ");
+  m.input.dispatchEvent(new Event("input", { bubbles: true }));
+  toast(`${area ? area[0] : r.area || r.zip} (${code}) ${tr(on ? "er valgt" : "er fravalgt")}. ${tr("Husk at gemme.")}`);
+}
+
+function popupFor(l) {
+  const price = l.rent != null ? `${kr(l.rent)} ${tr("/ md.")}` : tr("Husleje ukendt");
+  return el("div", { class: "map-popup" },
+    el("strong", { translate: "no" }, l.title || l.address || l.id),
+    el("div", { translate: "no" }, [l.address, [l.zip, l.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")),
+    el("div", {}, [price, l.m2 ? `${l.m2} m²` : null, l.rooms ? `${l.rooms} ${tr("vær.")}` : null].filter(Boolean).join(" · ")),
+    el("div", { class: "muted", translate: "no" }, l.landlord || l.source),
+    l.approx ? el("div", { class: "muted" }, "Omtrentlig placering (postnummer)") : null,
+    el("a", { href: l.url, target: "_blank", rel: "noopener" }, "Åbn annoncen"));
+}
+
+async function drawActive(m, id) {
+  const legend = $(`${id}-legend`);
+  if (legend) legend.textContent = tr("Henter boligerne på dine hjemmesider…");
+  let d;
+  try { d = await loadActive(m.tries > 0 && !activeCache.loading); } catch (e) { if (legend) legend.textContent = `${tr("Kunne ikke hente boligerne")}: ${e.message}`; return; }
+  const sx = m.input ? { ...currentProfile().search, zip_codes: list(m.input.value) } : currentProfile().search || {};
+  const ok = css("--ok"), off = css("--muted");
+  m.dots.clearLayers();
+  const placed = d.listings.filter((l) => typeof l.lat === "number");
+  let matching = 0;
+  for (const l of placed) {
+    const match = hardMatch(sx, l);
+    if (match) matching++;
+    L.circleMarker([l.lat, l.lon], { radius: match ? 8 : 6, color: match ? ok : off, weight: 2, fillColor: match ? ok : off, fillOpacity: match ? 0.85 : 0.45 })
+      .bindPopup(popupFor(l)).addTo(m.dots);
+  }
+  if (!m.fitted && placed.length) {
+    m.map.fitBounds(L.latLngBounds(placed.map((l) => [l.lat, l.lon])), { padding: [30, 30], maxZoom: 14 });
+    m.fitted = true;
+  }
+  if (legend) {
+    legend.replaceChildren(...[
+      el("span", {}, el("span", { class: "dot ok", "aria-hidden": "true" }), ` ${tr(`${matching} passer til dine krav`)}`),
+      el("span", {}, el("span", { class: "dot", "aria-hidden": "true" }), ` ${tr(`${placed.length - matching} passer ikke`)}`),
+      el("span", { class: "muted" }, tr(`${d.listings.length} ledige boliger på dine hjemmesider`)),
+      d.pending ? el("span", { class: "muted" }, tr(`Finder placering for ${d.pending} mere…`)) : null,
+      ...(d.errors || []).map((x) => el("span", { class: "errors", translate: "no" }, x))].filter(Boolean));
+  }
+  if (d.pending && m.tries < 10) {
+    m.tries++;
+    setTimeout(() => { if ($(id).offsetParent !== null) drawActive(m, id); }, 8000);
+  } else m.tries = 0;
+}
+
+/** The hard criteria as a test, the same way agent/filters.py reads them; a missing value passes (as on the list page). */
+function hardMatch(sx, l) {
+  const zips = sx.zip_codes || [], areas = (sx.areas || []).filter(Boolean);
+  if ((zips.length || areas.length) && !zipMatches(l.zip, zips) && !areaMatches(l, areas)) return false;
+  const within = (v, lo, hi) => typeof v !== "number" || ((lo == null || v >= lo) && (hi == null || v <= hi));
+  return within(l.m2, sx.min_m2, sx.max_m2) && within(l.rooms, sx.min_rooms, sx.max_rooms) && within(l.rent, sx.min_rent, sx.max_rent)
+    && within(l.total_rent ?? l.rent, null, sx.max_total_rent);
+}
+
+let criteriaZip = null;
 function renderCriteria() {
   const p = currentProfile(), s = p.search || {}, lim = p.limits || {};
   const errBox = el("p", { class: "errors full" });
+  const zipInput = el("input", { name: "zip_codes", value: (s.zip_codes || []).join(", ") });
+  const estimate = el("p", { class: "estimate full notice", style: "border-left-color:var(--accent);margin:0" });
+  criteriaZip = zipInput;
   const f = el("form", { class: "settings" },
-    field("Postnumre (komma, fx 1000-1499, 2100)", el("input", { name: "zip_codes", value: (s.zip_codes || []).join(", ") }), "full"),
+    el("div", { class: "full" }, el("p", { class: "small muted", style: "margin:0 0 6px" }, "Bydele (tryk for at vælge)"), areaChips(zipInput, p.country, () => updateEstimate())),
+    field("Postnumre (komma, fx 1000-1499, 2100)", zipInput, "full"),
     field("Områdenavne (komma)", el("input", { name: "areas", value: (s.areas || []).join(", ") }), "full"),
     field("Min. m²", el("input", { name: "min_m2", type: "number", min: 0, value: s.min_m2 ?? "" })),
     field("Maks. m²", el("input", { name: "max_m2", type: "number", min: 0, value: s.max_m2 ?? "" })),
@@ -325,9 +883,19 @@ function renderCriteria() {
     field("Maks. husleje i alt inkl. aconto (kr./md.)", el("input", { name: "max_total_rent", type: "number", min: 0, value: s.max_total_rent ?? "" })),
     field("Maks. husleje uden aconto (kr./md., valgfri)", el("input", { name: "max_rent", type: "number", min: 0, value: s.max_rent ?? "" })),
     field("Maks. ansøgninger pr. døgn", el("input", { name: "max_submissions_per_day", type: "number", min: 0, value: lim.max_submissions_per_day ?? 5 })),
+    estimate,
     errBox,
     el("div", { class: "actions full" }, el("button", { class: "btn primary", type: "submit" }, "Gem kriterier")),
   );
+  function updateEstimate() {
+    const d = Object.fromEntries(new FormData(f));
+    const sx = { zip_codes: list(d.zip_codes), areas: list(d.areas) };
+    for (const k of ["min_m2", "max_m2", "min_rooms", "max_rooms", "max_total_rent", "max_rent"]) sx[k] = num(d[k]) ?? null;
+    estimate.textContent = tr(estimateText(weekly((l) => hardMatch(sx, l)), "boliger har passet"));
+  }
+  f.addEventListener("input", updateEstimate);
+  updateEstimate();
+  if (!$("tab-criteria").hidden) showMap("map-criteria", zipInput);
   f.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const d = Object.fromEntries(new FormData(f));
@@ -521,13 +1089,13 @@ function renderApplicant() {
     field("Fødselsdato", el("input", { name: "birth_date", type: "date", value: a.birth_date || "" })),
     field("Voksne i husstanden", el("input", { name: "adults", type: "number", min: 1, value: a.adults ?? 1 })),
     field("Børn i husstanden", el("input", { name: "kids", type: "number", min: 0, value: a.kids ?? 0 })),
-    field("Husstand (CEJ)", el("select", { name: "household" }, ...[["single", "Enkeltperson"], ["couple", "Par"], ["family", "Familie"], ["group", "Gruppe"]].map(([v, t]) => el("option", { value: v, selected: a.household === v ? "" : null }, t)))),
-    field("Beskæftigelse (CEJ)", el("select", { name: "occupation" }, ...[["employed", "I arbejde"], ["student", "Studerende"], ["unemployed", "Ledig"], ["retired", "Pensioneret"]].map(([v, t]) => el("option", { value: v, selected: a.occupation === v ? "" : null }, t)))),
+    field("Husstand (bruges af nogle udlejere)", el("select", { name: "household" }, ...[["single", "Enkeltperson"], ["couple", "Par"], ["family", "Familie"], ["group", "Gruppe"]].map(([v, t]) => el("option", { value: v, selected: a.household === v ? "" : null }, t)))),
+    field("Beskæftigelse (bruges af nogle udlejere)", el("select", { name: "occupation" }, ...[["employed", "I arbejde"], ["student", "Studerende"], ["unemployed", "Ledig"], ["retired", "Pensioneret"]].map(([v, t]) => el("option", { value: v, selected: a.occupation === v ? "" : null }, t)))),
     ...["children", "pets", "shareable", "parking"].map((k) => el("label", { class: "check" }, el("input", { type: "checkbox", name: k, checked: a[k] }), { children: "Hjemmeboende børn", pets: "Kæledyr", shareable: "Søger delebolig", parking: "Søger parkering" }[k])),
     el("label", { class: "check full" }, el("input", { type: "checkbox", name: "use_listing", checked: useListing }), "Overtagelsesdato: brug altid datoen i annoncen"),
     field("…ellers tidligst denne dato", el("input", { name: "move_in_from", type: "date", value: useListing ? "" : a.move_in_from })),
-    field("Fremvisningstidspunkt (Kereby)", el("input", { name: "time", type: "time", step: 3600, value: b.time || "17:00" })),
-    el("div", { class: "full" }, el("p", { class: "muted" }, "Bekræftelser agenten må give på dine vegne (Kereby). Et spørgsmål, der ikke er slået til her, stopper agenten med en push."), ...confRows),
+    field("Foretrukket tidspunkt for fremvisning", el("input", { name: "time", type: "time", step: 3600, value: b.time || "17:00" })),
+    el("div", { class: "full" }, el("p", { class: "muted" }, "Bekræftelser agenten må give på dine vegne, når en udlejer spørger. Et spørgsmål, der ikke er slået til her, stopper agenten med en push."), ...confRows),
     errBox,
     el("div", { class: "actions full" }, el("button", { class: "btn primary", type: "submit" }, "Gem ansøger")),
   );
@@ -546,13 +1114,23 @@ function renderApplicant() {
     prof.booking = { ...prof.booking, time: d.time || "17:00", day: "earliest", confirmations };
     await saveSetting("profile", prof, errBox);
   });
-  $("applicant").replaceChildren(...[notSavedNotice("profile", "Profilen"), f].filter(Boolean));
+  $("applicant").replaceChildren(...[notSavedNotice("profile", "Profilen"), privacyPromise(), f].filter(Boolean));
+}
+
+function privacyPromise() {
+  return el("p", { class: "promise" }, icon("shield"), el("span", {}, el("strong", {}, "Dine oplysninger bliver hos dig. "),
+    "De bruges kun i ansøgninger til de udlejere, du søger hos. De sendes aldrig til LLM'en og står aldrig i en push."));
 }
 
 // ---------------------------------------------------------------- message
 function formatDate(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
   return m ? `${Number(m[3])}. ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : iso || "efter aftale";
+}
+/** A date in the dashboard's language (the application text keeps formatDate, in Danish). */
+function displayDate(iso) {
+  const d = /^\d{4}-\d{2}-\d{2}/.test(iso || "") ? new Date(`${iso.slice(0, 10)}T12:00:00`) : null;
+  return d ? d.toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" }) : iso || "–";
 }
 function renderPreview(text, listing) {
   const values = { adresse: listing.address || listing.title || "", udlejer: listing.landlord || listing.source || "", "område": listing.city || listing.zip || "", indflytning: formatDate(listing.available_from) };
@@ -592,7 +1170,7 @@ function renderMessage() {
   for (const r of prof.message_rules || []) if (!rules[r.template]) rules[r.template] = { ...r };
   const sources = currentSources();
   const listings = state.overview?.listings || [];
-  const fallback = { address: "Eksempelvej 1, 2. th", landlord: "Kereby", source: "kereby", city: "København Ø", rooms: 3, available_from: "2027-01-01" };
+  const fallback = { address: "Eksempelvej 1, 2. th", landlord: "Udlejer", source: "eksempel", city: "København Ø", rooms: 3, available_from: "2027-01-01" };
   let current = 0;
   const errBox = el("p", { class: "errors" });
   const strip = el("div", { class: "template-strip", role: "tablist" });
@@ -666,8 +1244,8 @@ function renderMessage() {
         el("p", { class: "muted" }, "Pladsholdere: ", ...PLACEHOLDERS.map((p) => el("code", { translate: "no" }, `{${p}} `)), " LLM'en ændrer aldrig teksten."),
         ta, counter),
       el("div", { class: "section" }, el("h3", {}, "Forhåndsvisning"), sampleNote, preview),
-      isDefault ? null : el("div", { class: "actions section" }, el("button", { class: "btn danger", type: "button", onclick: () => {
-        if (!confirm(tr("Fjern skabelonen?"))) return; delete rules[t.name]; templates.splice(current, 1); current = 0; draw(); } }, "Fjern skabelon")),
+      isDefault ? null : el("div", { class: "actions section" }, el("button", { class: "btn danger", type: "button", onclick: async () => {
+        if (!(await ask("Fjern skabelonen?", { ok: "Fjern", danger: true }))) return; delete rules[t.name]; templates.splice(current, 1); current = 0; draw(); } }, "Fjern skabelon")),
     ].filter(Boolean));
     update();
   }
@@ -744,6 +1322,7 @@ function renderNotify() {
     const rows = listings.slice(0, 10);
     usage.replaceChildren(el("div", { class: "section" }, el("h3", {}, "Hvilke af de seneste boliger ville have givet push?"),
       el("p", { class: "muted small" }, `${hits.length} af de seneste ${listings.length} boliger passer til mindst én aktiv regel.`),
+      el("p", { class: "estimate" }, estimateText(weekly((l) => rl.some((r) => notifyRuleMatches(r, l))), "push")),
       el("div", { class: "table-wrap" }, el("table", {}, ...rows.map((l) => {
         const names = rl.filter((r) => notifyRuleMatches(r, l)).map((r) => r.name || tr("uden navn"));
         return el("tr", {},
@@ -772,7 +1351,7 @@ function renderNotify() {
         el("input", { value: r.name || "", maxlength: 60, placeholder: "Navn, fx Frederiksberg under 15.000", "aria-label": "Navn på reglen",
           oninput: (e) => { r.name = e.target.value; drawUsage(); } }),
         el("button", { class: "btn small danger", type: "button", title: "Fjern regel", "aria-label": "Fjern regel",
-          onclick: () => { if (confirm(tr("Fjern reglen?"))) { rules.splice(i, 1); drawRule.redraw(); } } }, "×")),
+          onclick: async () => { if (await ask("Fjern reglen?", { ok: "Fjern", danger: true })) { rules.splice(i, 1); drawRule.redraw(); } } }, "×")),
       el("div", { class: "section" }, el("h3", {}, "Hjemmesider"),
         el("label", { class: "check" }, allBox, "Alle hjemmesider, du følger"), siteBoxes),
       el("form", { class: "settings section", onsubmit: (e) => e.preventDefault() },
@@ -786,12 +1365,6 @@ function renderNotify() {
     drawUsage();
   };
 
-  const testBtn = el("button", { class: "btn", type: "button", onclick: async () => {
-    const res = await api("/notify/test", { method: "POST", body: {} });
-    if (res.ok) toast("Testbesked sendt. Tjek ntfy-appen."); else { showErrors(errBox, res.errors); toast("Testbeskeden blev ikke sendt"); }
-  } }, "Send testbesked");
-  if (MODE !== "live") testBtn.disabled = true;
-
   const saveRules = async () => {
     const p = currentProfile();
     p.notify = { ...p.notify, rules: cleanRules() };
@@ -804,7 +1377,7 @@ function renderNotify() {
     el("p", { class: "muted" }, "Få en push i ntfy-appen, når en ny bolig dukker op, der passer til mindst én regel. Det kommer typisk inden for et minut, uanset om agenten søger boligen. Udfylder du intet i en regel, får du push for alle nye boliger."),
     box,
     el("div", { class: "actions" }, el("span", { class: "muted small" }, "Tilføj:"),
-      ...NOTIFY_PRESETS.map(([label, preset]) => el("button", { class: "btn small", type: "button", onclick: () => {
+      ...[["Som mine kriterier", criteriaRule(prof)], ...NOTIFY_PRESETS].map(([label, preset]) => el("button", { class: "btn small", type: "button", onclick: () => {
         if (rules.length >= 20) return toast("Højst 20 regler");
         rules.push({ enabled: true, ...structuredClone(preset), name: preset.name ? tr(preset.name) : "" }); drawRule.redraw();
         box.querySelector(".nrule:last-child input:not([type])")?.focus();
@@ -812,13 +1385,16 @@ function renderNotify() {
     usage,
     el("p", { class: "muted small" }, "Husleje er prisen på hjemmesidens liste uden aconto. Mangler en værdi (fx husleje), tæller den som opfyldt. Slår du Aktiv fra øverst, stopper disse push også. Dukker mange nye boliger op på én gang, sendes kun en advarsel."),
     errBox,
-    el("div", { class: "actions sticky-bar" }, el("button", { class: "btn primary", onclick: saveRules }, "Gem regler"), testBtn,
-      MODE !== "live" ? el("span", { class: "muted small" }, "Testbeskeden kan kun sendes i Live-tilstand.") : null),
+    el("div", { class: "actions sticky-bar" }, el("button", { class: "btn primary", onclick: saveRules }, "Gem regler")),
   ].filter(Boolean));
 
   // Pushes from the agent after it has looked at a listing (agent/run.py).
   const agentErr = el("p", { class: "errors" });
   const onFiltered = el("input", { type: "checkbox", checked: nt.on_filtered });
+  const optional = [["on_submitted", "Push, når agenten har sendt en ansøgning (Sendt)"],
+    ["on_skipped", "Push, når en ansøgning ikke blev sendt, fx fordi dagsgrænsen er nået (Ikke sendt)"],
+    ["on_site_errors", "Push, når en hjemmeside fejler 5 gange i træk"]]
+    .map(([k, label]) => [k, el("input", { type: "checkbox", checked: nt[k] !== false }), label]);
   const onLow = el("input", { type: "checkbox", checked: nt.on_low_score ?? true });
   const lowAt = el("input", { type: "number", min: 0, max: 100, value: s.notify_min_score ?? 0, "aria-label": "Push fra score" });
   const sendAt = s.min_score ?? 70;
@@ -826,20 +1402,92 @@ function renderNotify() {
   onLow.addEventListener("change", syncLow); syncLow();
   const saveAgent = async () => {
     const p = currentProfile();
-    p.notify = { ...p.notify, on_filtered: onFiltered.checked, on_low_score: onLow.checked };
+    p.notify = { ...p.notify, on_filtered: onFiltered.checked, on_low_score: onLow.checked, ...Object.fromEntries(optional.map(([k, box]) => [k, box.checked])) };
     p.search = { ...p.search, notify_min_score: onLow.checked ? Math.min(num(lowAt.value) ?? 0, p.search?.min_score ?? 70) : 0 };
     await saveSetting("profile", p, agentErr);
   };
   $("notify-agent").replaceChildren(
     el("p", { class: "muted" }, "Når agenten har vurderet en bolig, kan den også sende en push."),
+    ...optional.map(([, box, label]) => el("label", { class: "check" }, box, label)),
     el("label", { class: "check" }, onFiltered, "Push for boliger, der ikke opfylder de faste krav"),
     el("div", { class: "low-push section" },
       el("label", { class: "check" }, onLow, el("span", {}, "Push ved lav score, fra score")), lowAt),
     el("p", { class: "muted small" }, `Boliger med score fra ${sendAt} søges automatisk, så lav score betyder under ${sendAt}. Grænsen ændres under Kriterier → LLM-vurdering.`),
     el("div", { class: "section" }, el("h3", {}, "Sendes altid"),
-      el("p", { class: "muted small" }, "En push, når du skal søge selv, når agenten har søgt eller ville have søgt (prøvekørsel), når en ansøgning ikke blev sendt, og når agenten stoppede (fx ved en captcha) eller fejlede. De kan ikke slås fra, så du altid ved, hvad agenten har gjort.")),
+      el("p", { class: "muted small" }, "En push, når du skal søge selv, når agenten ville have søgt (prøvekørsel), når den stoppede (fx ved en captcha), og når noget fejlede. De kan ikke slås fra, fordi du skal handle på dem.")),
     agentErr,
     el("div", { class: "actions" }, el("button", { class: "btn primary", onclick: saveAgent }, "Gem")));
+
+  // Quiet hours: pushes still arrive, without sound or vibration (agent/notify.py, src/notifyRules.ts).
+  const q = { enabled: false, start: "22:00", end: "07:00", ...(nt.quiet_hours || {}) };
+  const quietErr = el("p", { class: "errors" });
+  const qOn = el("input", { type: "checkbox", checked: q.enabled });
+  const qStart = el("input", { type: "time", value: q.start, "aria-label": "Fra" });
+  const qEnd = el("input", { type: "time", value: q.end, "aria-label": "Til" });
+  const syncQ = () => { qStart.disabled = qEnd.disabled = READONLY || !qOn.checked; };
+  qOn.addEventListener("change", syncQ); syncQ();
+  $("notify-quiet").replaceChildren(
+    el("p", { class: "muted" }, "I tidsrummet kommer push stadig, men uden lyd og vibration. Tiden følger landet i din profil."),
+    el("label", { class: "check" }, qOn, "Rolige timer"),
+    el("form", { class: "settings section", onsubmit: (e) => e.preventDefault() }, field("Fra", qStart), field("Til", qEnd)),
+    quietErr,
+    el("div", { class: "actions section" }, el("button", { class: "btn primary", onclick: async () => {
+      const p = currentProfile();
+      p.notify = { ...p.notify, quiet_hours: { enabled: qOn.checked, start: qStart.value || "22:00", end: qEnd.value || "07:00" } };
+      await saveSetting("profile", p, quietErr);
+    } }, "Gem")));
+  if (!$("sub-notify").hidden) renderNotifyConnect();
+}
+
+/** A notification rule that mirrors the hard criteria (rent on the list page excludes utilities, so the total is the cap). */
+function criteriaRule(prof) {
+  const s = prof.search || {};
+  return { name: "Som mine kriterier", zip_codes: s.zip_codes || [], areas: s.areas || [], min_m2: s.min_m2, max_m2: s.max_m2,
+    min_rooms: s.min_rooms, max_rooms: s.max_rooms, max_rent: s.max_rent ?? s.max_total_rent };
+}
+
+/** How often something matched in the last four weeks, from the listings the dashboard already has. */
+function weekly(test) {
+  const since = Date.now() - 28 * 86_400_000;
+  const recent = (state.overview?.listings || []).filter((l) => Date.parse(l.detected_at || l.updated_at) >= since);
+  const hits = recent.filter(test).length;
+  return { perWeek: hits / 4, hits, total: recent.length };
+}
+function estimateText(est, what) {
+  if (est.total < 4) return "Der er ikke nok boliger fra de sidste 4 uger til et skøn endnu.";
+  const n = est.perWeek < 1 && est.hits ? "under 1" : `ca. ${Math.round(est.perWeek)}`;
+  return `${n} ${what} om ugen (${est.hits} af ${est.total} nye boliger de sidste 4 uger).`;
+}
+
+async function renderNotifyConnect() {
+  const box = $("notify-connect");
+  const errBox = el("p", { class: "errors" });
+  const topicBox = el("div");
+  const showTopic = async () => {
+    try {
+      const r = await api("/notify/topic");
+      if (!r.topic) { topicBox.replaceChildren(el("p", { class: "errors" }, "NTFY_TOPIC er ikke sat som secret på Workeren. Se README, trin 2.")); return; }
+      const host = new URL(r.server).host;
+      topicBox.replaceChildren(el("div", { class: "topic", translate: "no" }, r.topic),
+        el("div", { class: "actions", style: "margin-top:8px" },
+          el("button", { class: "btn small", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(r.topic); toast("Kopieret"); } catch { toast("Kunne ikke kopiere"); } } }, "Kopiér"),
+          el("a", { class: "btn small", href: `ntfy://${host}/${encodeURIComponent(r.topic)}` }, "Åbn i ntfy-appen")));
+    } catch (e) { topicBox.replaceChildren(el("p", { class: "errors" }, e.message)); }
+  };
+  const live = MODE === "live" && !READONLY;
+  topicBox.replaceChildren(live ? el("button", { class: "btn small", type: "button", onclick: showTopic }, "Vis mit emne")
+    : el("p", { class: "muted small" }, "Dit emne vises kun i Live-tilstand."));
+  const testBtn = el("button", { class: "btn", type: "button", disabled: !live, onclick: async () => {
+    const res = await api("/notify/test", { method: "POST", body: {} });
+    if (res.ok) { showErrors(errBox, []); toast("Testbesked sendt. Tjek ntfy-appen."); } else { showErrors(errBox, res.errors); toast("Testbeskeden blev ikke sendt"); }
+  } }, icon("bell"), "Send testbesked");
+  box.replaceChildren(
+    el("ol", { class: "steps-num" },
+      el("li", {}, "Hent ntfy-appen: ", el("a", { href: "https://apps.apple.com/app/ntfy/id1625396347", target: "_blank", rel: "noopener" }, "App Store"), " · ",
+        el("a", { href: "https://play.google.com/store/apps/details?id=io.heckel.ntfy", target: "_blank", rel: "noopener" }, "Google Play")),
+      el("li", {}, "Abonnér på dit emne i appen. Emnet virker som en adgangskode: alle, der kender det, kan læse dine push.", topicBox),
+      el("li", {}, "Send en testbesked, og tjek, at den kommer frem.", el("div", { class: "actions", style: "margin-top:8px" }, testBtn,
+        live ? null : el("span", { class: "muted small" }, "Testbeskeden kan kun sendes i Live-tilstand.")), errBox)));
 }
 
 // ---------------------------------------------------------------- sources
@@ -852,7 +1500,7 @@ const DETAIL_FIELDS = { description: "Beskrivelse", rent: "Husleje", utilities: 
 const VALUE_SOURCES = { "applicant.name": "Navn", "applicant.email": "E-mail", "applicant.phone": "Telefon", "applicant.birth_date": "Fødselsdato",
   "applicant.adults": "Antal voksne", "applicant.kids": "Antal børn", message: "Din ansøgningstekst", takeover_date: "Overtagelsesdato",
   "listing.id": "Annoncens id", "listing.address": "Annoncens adresse" };
-const FLOWS = { form_post: "Almindelig HTML-formular", cf7_form: "Contact Form 7 (WordPress)", boligio_contact: "boligio (som CEJ)", jorato_booking: "Jorato-fremvisning (som Kereby)" };
+const FLOWS = { form_post: "Almindelig HTML-formular", cf7_form: "Contact Form 7 (WordPress)", boligio_contact: "boligio-formular", jorato_booking: "Jorato-fremvisning" };
 
 function renderSources() {
   const sources = currentSources();
@@ -874,9 +1522,7 @@ function renderSources() {
       el("td", {}, s.discover.cron === "*/5 * * * *" ? "hvert 5. min" : "hvert minut"),
       el("td", {}, el("label", { class: "check" }, el("input", { type: "checkbox", checked: s.enabled, onchange: async (ev) => { sources[i].enabled = ev.target.checked; await saveSetting("sources", sources, errBox); } }), "Aktiv")),
       el("td", {}, auto ? el("label", { class: "check" }, el("input", { type: "checkbox", checked: live.has(s.name), onchange: async (ev) => {
-        const p = currentProfile(); const set = new Set(p.limits?.live_sources || []);
-        if (ev.target.checked) { if (!confirm(`Tillad rigtige ansøgninger til ${s.landlord}? (Prøvekørsel skal også være slået fra nedenfor.)`)) { ev.target.checked = false; return; } set.add(s.name); } else set.delete(s.name);
-        p.limits = { ...p.limits, live_sources: [...set] }; await saveSetting("profile", p, errBox);
+        const on = ev.target.checked; ev.target.checked = !on; await setLiveSource(s, on);
       } }), el("span", { title: "Agenten læser annoncesiden før hver afsendelse og stopper med en push, hvis der er captcha, eller formularen har ændret sig." }, "Send for alvor"))
         : el("span", { class: "muted", title: problem || "" }, "–")),
       el("td", {}, el("button", { class: "btn", "data-ro-ok": true, onclick: () => openSourceEditor(i, sources[i]) }, READONLY ? "Vis" : "Rediger")));
@@ -891,10 +1537,9 @@ function renderSources() {
     sources.length ? el("div", { class: "table-wrap" }, el("table", {}, el("tr", {}, ...["Hjemmeside", "Afsendelse", "Ledige", "Hentes", "", "", ""].map((h) => el("th", {}, h))), ...rows)) : null,
     el("div", { class: "actions", style: "margin-top:12px" },
       el("label", { class: "check" }, el("input", { type: "checkbox", checked: dryRun, onchange: async (ev) => {
-        const p = currentProfile();
-        if (!ev.target.checked && !confirm("Slå prøvekørsel fra? Hjemmesider med “Send for alvor” kan så sende rigtige ansøgninger.")) { ev.target.checked = true; return; }
-        p.limits = { ...p.limits, dry_run: ev.target.checked }; await saveSetting("profile", p, errBox);
+        const on = ev.target.checked; ev.target.checked = !on; await setDryRun(on);
       } }), "Prøvekørsel for alle (intet sendes)"),
+      el("button", { class: "btn", type: "button", "data-ro-ok": true, onclick: openSendingSheet }, "Sådan sender agenten"),
       el("button", { class: "btn", onclick: openCatalog }, "Vælg fra forslag"),
       el("button", { class: "btn primary", onclick: openAddSite }, "Tilføj hjemmeside")),
     errBox,
@@ -1208,7 +1853,7 @@ function openSourceEditor(index, original, suggestion) {
     if (await saveSetting("sources", next, errBox)) box.hidden = true;
   };
   const removeSource = async () => {
-    if (!confirm(`Fjern ${src.landlord || src.name}?`)) return;
+    if (!(await ask(`Fjern ${src.landlord || src.name}?`, { ok: "Fjern", danger: true }))) return;
     const next = currentSources(); next.splice(index, 1);
     if (await saveSetting("sources", next, errBox)) box.hidden = true;
   };
@@ -1261,14 +1906,19 @@ async function renderHistory() {
   const names = { profile: "Profil", message: "Ansøgningstekst", sources: "Hjemmesider" };
   const parts = [];
   for (const key of Object.keys(names)) {
-    const rows = await api(`/settings/${key}/history`);
+    let rows;
+    try { rows = await api(`/settings/${key}/history`); } catch (e) {
+      $("history").replaceChildren(el("div", { class: "error-banner" }, `Kunne ikke hente ændringsloggen: ${e.message}`,
+        el("button", { class: "btn small", type: "button", "data-ro-ok": true, onclick: renderHistory }, "Prøv igen")));
+      return;
+    }
     parts.push(el("h2", { style: "margin-top:12px" }, names[key]));
     if (!rows.length) { parts.push(el("p", { class: "muted" }, "Ingen ændringer endnu.")); continue; }
     const current = state.settings[key]?.version;
     parts.push(el("div", { class: "table-wrap" }, el("table", {}, ...rows.map((r) => el("tr", {},
       el("td", {}, `v${r.version}`), el("td", {}, when(r.updated_at)), el("td", { class: "muted" }, r.updated_by || ""),
       el("td", {}, r.version === current ? el("span", { class: "badge ok" }, "aktiv") : el("button", { class: "btn", onclick: async () => {
-        if (!confirm(`Gå tilbage til ${names[key].toLowerCase()} v${r.version}?`)) return;
+        if (!(await ask(`Gå tilbage til ${names[key].toLowerCase()} v${r.version}?`, { ok: "Gendan" }))) return;
         const res = await api(`/settings/${key}/rollback`, { method: "POST", body: { version: r.version } });
         if (res.ok) { toast(`Gendannet som v${res.version}`); await loadSettings(); renderHistory(); } else toast(res.errors.join("; "));
       } }, "Gendan")))))));
@@ -1390,6 +2040,180 @@ async function pollRun(box, id, once = false) {
   }
 }
 
+// ---------------------------------------------------------------- general settings
+function renderGeneral() {
+  const modes = el("div", { class: "modes", role: "radiogroup", "aria-label": "Tilstand", id: "modes" },
+    ...[["live", "Live", "Dine rigtige data"], ["demo", "Demo", "Eksempeldata, intet sendes"], ["test", "Test", "Sandkasse til systemtjek"]]
+      .map(([m, label, title]) => el("button", { type: "button", role: "radio", "data-mode": m, "aria-checked": String(m === MODE), title, onclick: () => setMode(m) }, label)));
+  const section = (title, ...body) => el("div", { class: "section first", style: "margin-bottom:24px" }, el("h3", {}, title), ...body);
+  $("general").replaceChildren(...[
+    section("Sprog", langSwitch()),
+    PUBLIC_DEMO ? null : section("Tilstand", modes, el("dl", { class: "kv small", style: "margin-top:8px" },
+      el("dt", {}, "Live"), el("dd", {}, "Dine rigtige data."),
+      el("dt", {}, "Demo"), el("dd", {}, "Eksempeldata. Intet sendes, og ændringer gemmes kun i demodatabasen."),
+      el("dt", {}, "Test"), el("dd", {}, "Sandkasse til systemtjek med Workerens egen testformular."))),
+    READONLY ? null : section("Opsætningsguide", el("p", { class: "muted", style: "margin-top:0" }, "Fem korte trin: område og budget, størrelse og ønsker, dig selv, din tekst og hjemmesider."),
+      el("button", { class: "btn", type: "button", onclick: openWizard }, "Start opsætningsguiden")),
+    section("Brug som app", el("p", { class: "muted", style: "margin:0" }, "Åbn dashboardet på telefonen, og vælg “Føj til hjemmeskærm” i browserens menu. Så åbner det som en app.")),
+    PUBLIC_DEMO ? null : section("Log ud", el("form", { method: "post", action: "/logout", id: "logout" }, el("button", { class: "btn", type: "submit", "data-ro-ok": true }, "Log ud"))),
+  ].filter(Boolean));
+}
+
+// ---------------------------------------------------------------- setup guide
+const WIZ_TEMPLATE = {
+  da: "Hej {udlejer}\n\nJeg er meget interesseret i boligen på {adresse} i {område} og vil gerne komme til fremvisning. Jeg kan flytte ind fra {indflytning}.\n\n[Skriv et par linjer om dig og din husstand: arbejde eller studie, og hvorfor du vil være en god lejer.]\n\nVenlig hilsen\n[Dit navn]",
+  en: "Hello {udlejer}\n\nI am very interested in the home at {adresse} in {område} and would like to come to a viewing. I can move in from {indflytning}.\n\n[Write a few lines about you and your household: work or studies, and why you would be a good tenant.]\n\nKind regards\n[Your name]",
+};
+const wizardDone = () => { try { return localStorage.getItem("bolig-wizard") === "done"; } catch { return true; } };
+const markWizardDone = () => { try { localStorage.setItem("bolig-wizard", "done"); } catch { /* ignore */ } };
+
+function openWizard() {
+  if (READONLY || !state.settings) return;
+  let step = 0, current;
+  const steps = [wizArea, wizSize, wizAbout, wizText, wizSites];
+  const go = async (to, save) => {
+    if (save && !(await current.save())) return;
+    if (to >= steps.length) {
+      markWizardDone();
+      sheet.close();
+      showTab("feed");
+      toast("Agenten kører nu i prøvekørsel. Den sender intet, før du slår det til under Hjemmesider.");
+      return;
+    }
+    step = Math.max(0, to);
+    draw();
+  };
+  function draw() {
+    current = steps[step]();
+    openSheet(current.title, [
+      el("div", { class: "wizard-steps", role: "img", "aria-label": `Trin ${step + 1} af ${steps.length}` }, ...steps.map((_, i) => el("span", { class: i === step ? "on" : "" }))),
+      ...current.body, current.err,
+    ], [
+      step ? el("button", { class: "btn", type: "button", onclick: () => go(step - 1) }, "Tilbage") : null,
+      el("button", { class: "btn", type: "button", onclick: () => go(step + 1) }, "Spring over"),
+      el("button", { class: "btn primary", type: "button", onclick: () => go(step + 1, true) }, step === steps.length - 1 ? "Start i prøvekørsel" : "Næste"),
+    ].filter(Boolean), { wide: true });
+  }
+  sheet.addEventListener("close", markWizardDone, { once: true });
+  draw();
+}
+
+function wizArea() {
+  const p = currentProfile(), s = p.search || {}, err = el("p", { class: "errors" });
+  const zip = el("input", { value: (s.zip_codes || []).join(", "), placeholder: "fx 2100, 1800-2000" });
+  const areas = el("input", { value: (s.areas || []).join(", "), placeholder: "fx Frederiksberg" });
+  const max = el("input", { type: "number", min: 0, value: s.max_total_rent ?? "", placeholder: "fx 15000" });
+  const est = el("p", { class: "estimate muted", style: "margin:0" });
+  const upd = () => { est.textContent = tr(estimateText(weekly((l) => hardMatch({ ...s, zip_codes: list(zip.value), areas: list(areas.value), max_total_rent: num(max.value) ?? null }, l)), "boliger har passet")); };
+  [zip, areas, max].forEach((x) => x.addEventListener("input", upd));
+  upd();
+  return { title: "Hvor vil du bo, og hvad må det koste?", err, body: [
+    el("p", { class: "muted", style: "margin:0" }, "Vælg bydele eller postnumre, og hvad du højst vil betale om måneden inkl. aconto."),
+    areaChips(zip, p.country, upd), field("Postnumre (komma, fx 1000-1499, 2100)", zip), field("Områdenavne (komma)", areas),
+    field("Maks. husleje i alt inkl. aconto (kr./md.)", max), est],
+  save: async () => {
+    const prof = currentProfile();
+    prof.search = { ...prof.search, zip_codes: list(zip.value), areas: list(areas.value) };
+    const v = num(max.value);
+    if (v === undefined) delete prof.search.max_total_rent; else prof.search.max_total_rent = v;
+    return saveSetting("profile", prof, err);
+  } };
+}
+
+function wizSize() {
+  const p = currentProfile(), s = p.search || {}, err = el("p", { class: "errors" });
+  const minM2 = el("input", { type: "number", min: 0, value: s.min_m2 ?? "" });
+  const minRooms = el("input", { type: "number", min: 0, value: s.min_rooms ?? "" });
+  const maxRooms = el("input", { type: "number", min: 0, value: s.max_rooms ?? "" });
+  const wishes = Array.isArray(s.wish_list) ? structuredClone(s.wish_list) : wishesFromText(s.wishes);
+  const has = (t) => wishes.some((w) => w.text.trim().toLowerCase() === tr(t).toLowerCase());
+  const chips = el("div", { class: "area-chips" });
+  const draw = () => chips.replaceChildren(...WISH_SUGGESTIONS.map(([t, weight]) => el("button", { type: "button", class: "chip", "aria-pressed": String(has(t)),
+    title: `${tr(WEIGHTS[weight])}: ${tr(WEIGHT_HELP[weight])}`,
+    onclick: () => { const i = wishes.findIndex((w) => w.text.trim().toLowerCase() === tr(t).toLowerCase()); if (i >= 0) wishes.splice(i, 1); else wishes.push({ text: tr(t), weight }); draw(); } },
+    `${weight === "avoid" ? "✗ " : ""}${tr(t)}`)));
+  draw();
+  return { title: "Størrelse og ønsker", err, body: [
+    el("form", { class: "settings", onsubmit: (e) => e.preventDefault() }, field("Min. m²", minM2), field("Min. værelser", minRooms), field("Maks. værelser", maxRooms)),
+    el("div", {}, el("p", { class: "muted", style: "margin:0 0 8px" }, "Hvad er vigtigt for dig? LLM'en giver hver bolig en score ud fra dine ønsker. ✗ betyder, at du helst vil undgå det."), chips)],
+  save: async () => {
+    const prof = currentProfile();
+    const sx = { ...prof.search };
+    for (const [k, inp] of [["min_m2", minM2], ["min_rooms", minRooms], ["max_rooms", maxRooms]]) { const v = num(inp.value); if (v === undefined) delete sx[k]; else sx[k] = v; }
+    const clean = wishes.map((w) => ({ text: w.text.trim(), weight: w.weight || "important" })).filter((w) => w.text);
+    prof.search = { ...sx, wish_list: clean, wishes: wishesText(clean) };
+    return saveSetting("profile", prof, err);
+  } };
+}
+
+function wizAbout() {
+  const p = currentProfile(), a = p.applicant || {}, conf = p.booking?.confirmations || {}, err = el("p", { class: "errors" });
+  const inp = (name, attrs) => el("input", { name, value: a[name] ?? "", ...attrs });
+  const fields = { name: inp("name", { autocomplete: "name" }), email: inp("email", { type: "email", autocomplete: "email" }), phone: inp("phone", { autocomplete: "tel" }),
+    birth_date: inp("birth_date", { type: "date" }), adults: inp("adults", { type: "number", min: 1, value: a.adults ?? 1 }), kids: inp("kids", { type: "number", min: 0, value: a.kids ?? 0 }) };
+  const rki = el("input", { type: "checkbox", checked: conf.rki_not_present !== undefined && conf.rki_not_present !== false });
+  const noPet = el("input", { type: "checkbox", checked: conf.no_pet !== undefined && conf.no_pet !== false });
+  return { title: "Om dig", err, body: [
+    privacyPromise(),
+    el("form", { class: "settings", onsubmit: (e) => e.preventDefault() }, field("Navn", fields.name), field("E-mail", fields.email), field("Telefon", fields.phone),
+      field("Fødselsdato", fields.birth_date), field("Voksne i husstanden", fields.adults), field("Børn i husstanden", fields.kids)),
+    el("div", {}, el("p", { class: "muted", style: "margin:0 0 8px" }, "Nogle udlejere stiller spørgsmål i formularen. Agenten svarer kun på dem, du har sat hak ved. Andre spørgsmål stopper agenten, og du får en push."),
+      el("label", { class: "check" }, rki, el("span", {}, "Jeg er ikke registreret i RKI", el("span", { class: "muted small" }, " · RKI er et register over ubetalt gæld. Sæt kun hak, hvis det passer."))),
+      el("label", { class: "check", style: "margin-top:8px" }, noPet, el("span", {}, "Jeg har ingen kæledyr", el("span", { class: "muted small" }, " · Sæt kun hak, hvis det passer.")))),
+  ],
+  save: async () => {
+    const prof = currentProfile();
+    prof.applicant = { ...prof.applicant, name: fields.name.value, email: fields.email.value, phone: fields.phone.value, birth_date: fields.birth_date.value || undefined,
+      adults: num(fields.adults.value), kids: num(fields.kids.value) };
+    const c = { ...(prof.booking?.confirmations || {}) };
+    if (rki.checked) c.rki_not_present = true; else delete c.rki_not_present;
+    if (noPet.checked) c.no_pet = true; else delete c.no_pet;
+    prof.booking = { time: "17:00", day: "earliest", ...prof.booking, confirmations: c };
+    return saveSetting("profile", prof, err);
+  } };
+}
+
+function wizText() {
+  const templates = templatesFrom(state.settings.message?.value);
+  const err = el("p", { class: "errors" });
+  const ta = el("textarea", { rows: 12, "aria-label": "Ansøgningstekst" }, templates[0]?.text || WIZ_TEMPLATE[LANG] || WIZ_TEMPLATE.da);
+  const preview = el("div", { class: "preview", translate: "no" });
+  const sample = { ...(state.overview?.listings?.[0] || { address: "Eksempelvej 1, 2. th", city: "København Ø", available_from: "2027-01-01" }), landlord: tr("Udlejer") };
+  const upd = () => { preview.textContent = renderPreview(ta.value, sample); };
+  ta.addEventListener("input", upd);
+  upd();
+  return { title: "Din ansøgningstekst", err, body: [
+    el("p", { class: "muted", style: "margin:0" }, "Agenten sender altid din egen tekst. LLM'en skriver eller ændrer den aldrig. Pladsholderne i { } udfyldes for hver bolig."),
+    ta, el("div", {}, el("p", { class: "small muted", style: "margin:0 0 4px" }, "Forhåndsvisning"), preview)],
+  save: async () => {
+    if (/\[[^\]]*\]/.test(ta.value)) { showErrors(err, ["Skriv dine egne ord i stedet for teksten i [ ]."]); return false; }
+    const cur = state.settings.message?.value;
+    const value = cur && typeof cur === "object" && Array.isArray(cur.templates)
+      ? { templates: cur.templates.map((t, i) => (i === 0 ? { ...t, text: ta.value } : t)) } : ta.value;
+    return saveSetting("message", value, err);
+  } };
+}
+
+function wizSites() {
+  const err = el("p", { class: "errors" });
+  const siteList = el("div");
+  renderCatalog(siteList);
+  const nt = currentProfile().notify || {};
+  const hasRule = (nt.rules || []).length > 0;
+  const allNew = el("input", { type: "checkbox", checked: !hasRule });
+  return { title: "Hjemmesider og besked", err, body: [
+    el("p", { class: "muted", style: "margin:0" }, "Vælg de udlejere, du vil følge. Agenten tjekker dem hvert minut."), siteList,
+    el("div", {}, el("label", { class: "check" }, allNew, "Giv mig en push for alle nye boliger, der passer til mine kriterier"),
+      el("p", { class: "muted small", style: "margin:6px 0 0" }, "Push kommer i ntfy-appen. Du forbinder telefonen under Indstillinger → Notifikationer.")),
+  ],
+  save: async () => {
+    const prof = currentProfile();
+    prof.limits = { dry_run: true, live_sources: [], max_submissions_per_day: 5, ...prof.limits };
+    if (allNew.checked && !(prof.notify?.rules || []).length) prof.notify = { ...prof.notify, rules: [{ enabled: true, ...criteriaRule(prof), name: tr("Som mine kriterier") }] };
+    return saveSetting("profile", prof, err);
+  } };
+}
+
 // ---------------------------------------------------------------- load
 async function loadSettings() {
   state.settings = await api("/settings");
@@ -1401,20 +2225,39 @@ async function load() {
   const o = state.overview;
   $("enabled").checked = o.enabled;
   $("enabled-label").textContent = tr(o.enabled ? "Aktiv" : "Slået fra");
-  renderKpis(o); renderViewings(o); renderEvents(o); renderListings();
-  if (window.Chart) renderCharts(o); else window.addEventListener("load", () => renderCharts(o), { once: true });
+  renderStatus(o); renderNeeds(o); renderFeed(); renderBoard(o);
+  renderKpis(o); renderViewings(o); renderEvents(o);
+  if (!$("apps-insights").hidden && !$("tab-applications").hidden) {
+    if (window.Chart) renderCharts(o); else window.addEventListener("load", () => renderCharts(o), { once: true });
+  }
+  $("load-error").hidden = true;
 }
 
-translateDom(document.body);
-document.querySelector("header .right").prepend(langSwitch());
+function showLoadError(e) {
+  const box = $("load-error");
+  box.className = "error-banner";
+  box.hidden = false;
+  box.replaceChildren(icon("alert"), `${tr("Kunne ikke hente data")}: ${e.message}`, el("button", { class: "btn small", type: "button", "data-ro-ok": true, onclick: refresh }, "Prøv igen"));
+  if (!state.overview) $("feed").replaceChildren();
+}
 
-(async () => {
-  renderMode();
+async function refresh() {
   try {
     await load();
     await loadSettings();
   } catch (e) {
-    toast(`Kunne ikke hente data: ${e.message}`);
+    showLoadError(e);
   }
-  setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 60_000);
+}
+
+translateDom(document.body);
+
+(async () => {
+  renderGeneral();
+  renderMode();
+  applyRoute();
+  $("feed").replaceChildren(...Array.from({ length: 6 }, () => el("div", { class: "skeleton", "aria-hidden": "true" })));
+  await refresh();
+  if (!READONLY && MODE === "live" && state.settings && (!state.settings.profile || !state.settings.sources?.value?.length) && !wizardDone()) openWizard();
+  setInterval(() => { if (!document.hidden && !sheet.open) load().catch(showLoadError); }, 60_000);
 })();

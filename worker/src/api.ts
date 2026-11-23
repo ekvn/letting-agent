@@ -33,6 +33,11 @@ function isRef(v: unknown): v is ListingRef {
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const str = (v: unknown) => (typeof v === "string" && v !== "" ? v : null);
+/** First photo for the dashboard's listing card: only an http(s) URL is kept. */
+const firstImage = (v: unknown) => {
+  const first = Array.isArray(v) ? v[0] : v;
+  return typeof first === "string" && /^https?:\/\//i.test(first) && first.length <= 1000 ? first : null;
+};
 
 export type ClaimResult =
   | { ok: true }
@@ -127,19 +132,21 @@ export async function recordEvent(env: Env, body: EventBody, now: Date): Promise
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO listings (source, id, url, title, address, zip, city, rent, total_rent, m2, rooms,
-                             detected_at, outcome, score, reason, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                             detected_at, outcome, score, reason, updated_at, image, available_from)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
        ON CONFLICT (source, id) DO UPDATE SET
          url = excluded.url, title = excluded.title, address = excluded.address, zip = excluded.zip,
          city = excluded.city, rent = excluded.rent, total_rent = COALESCE(excluded.total_rent, listings.total_rent),
          m2 = excluded.m2, rooms = excluded.rooms,
          detected_at = COALESCE(listings.detected_at, excluded.detected_at),
          outcome = excluded.outcome, score = COALESCE(excluded.score, listings.score),
-         reason = excluded.reason, updated_at = excluded.updated_at`,
+         reason = excluded.reason, updated_at = excluded.updated_at,
+         image = COALESCE(excluded.image, listings.image),
+         available_from = COALESCE(excluded.available_from, listings.available_from)`,
     ).bind(
       l.source, l.id, str(l.url), str(l.title), str(l.address), str(l.zip), str(l.city),
       num(l.rent), num(l.total_rent), num(l.m2), num(l.rooms), str(l.detected_at),
-      body.kind, num(body.score), str(body.reason), at,
+      body.kind, num(body.score), str(body.reason), at, firstImage(l.images), str(l.available_from),
     ),
     env.DB.prepare("INSERT INTO events (at, source, listing_id, kind, data) VALUES (?1, ?2, ?3, ?4, ?5)").bind(
       at, l.source, l.id, body.kind, body.data === undefined ? null : JSON.stringify(body.data),

@@ -20,7 +20,7 @@ def test_event_sends_only_listing_facts(kereby_listing):
     url, body, headers = calls[0]
     assert url == "https://w.example/api/event" and headers == {"Authorization": "Bearer tok", "X-Bolig-Mode": "live"}
     assert set(body["listing"]) <= {"source", "id", "url", "title", "address", "zip", "city", "rent",
-                                    "total_rent", "m2", "rooms", "detected_at"}
+                                    "total_rent", "m2", "rooms", "detected_at", "images", "available_from"}
     assert body["kind"] == "dry_run" and body["score"] == 80
 
 

@@ -101,18 +101,22 @@ def process(
 ) -> Outcome:
     search = profile.get("search", {})
     notify_cfg = profile.get("notify", {})
+    push = notify.with_preferences(push, notify_cfg, profile.get("country"), now)
     timings = {"detected": listing.get("detected_at", ""), "started": now().isoformat()}
     title = listing.get("title") or listing.get("address") or listing["id"]
     landlord = listing.get("landlord") or listing["source"]
     url = listing["url"]
 
     chosen: dict[str, str] = {}  # which message template was used, once known
+    scored: dict[str, Any] = {}  # per-wish results once the listing is scored, for the dashboard
 
     def log(kind: str, **kw: Any) -> None:
         if store:
             data = dict(kw.pop("data", None) or {})
             if chosen:
                 data["template"] = chosen["name"]
+            if scored.get("wishes"):
+                data["wishes"] = scored["wishes"]
             data["timings"] = dict(timings)
             seconds = _seconds_since(listing.get("detected_at", ""), now().isoformat())
             if seconds is not None:
@@ -148,6 +152,7 @@ def process(
         provider = provider_factory()
         # Only the inputs chosen in the profile reach the LLM; the full listing stays here.
         result = provider.score(select_inputs(listing, search), wishes_text(search))
+        scored["wishes"] = result.wishes
     except (ScoringError, ValueError, OSError) as exc:
         return error(exc)
     timings["scored"] = now().isoformat()
@@ -255,7 +260,8 @@ def process(
                 "disabled": "kill switch er slået til (ENABLED=false)",
                 "slot_taken": "ingen ledig fremvisningstid"}.get(why, why)
         log("skipped", score=result.score, reason=text)
-        push(f"Ikke sendt: {title}", f"{header}\n\nIkke sendt: {text}.", click=url, tags=["pause_button"], priority=3)
+        push(f"Ikke sendt: {title}", f"{header}\n\nIkke sendt: {text}.", click=url, tags=["pause_button"], priority=3,
+             kind="skipped")
         return Outcome("skipped", reasons=[text], timings=timings, **score_kw)
 
     sent = submit.send(prepared, post=submit_post)
@@ -263,7 +269,8 @@ def process(
     store.finish(listing, sent.ok, f"{sent.status}: {sent.detail}")
     if sent.ok:
         log("submitted", score=result.score, reason=result.reason, data={"flow": prepared.flow, "status": sent.status})
-        push(f"Sendt: {title}", f"{header}\n\n--- Sendt ---\n{plan}", click=url, tags=["white_check_mark"], priority=4)
+        push(f"Sendt: {title}", f"{header}\n\n--- Sendt ---\n{plan}", click=url, tags=["white_check_mark"], priority=4,
+             kind="submitted")
         timings["notified"] = now().isoformat()
         return Outcome("submitted", reasons=[result.reason], timings=timings, **score_kw)
     log("submit_failed", score=result.score, reason=f"{sent.status}: {sent.detail}"[:500])

@@ -5,7 +5,7 @@ import { handleSandbox } from "./sandbox";
 import { getSetting, loadSources } from "./settings";
 import { dispatch } from "./github";
 import { push } from "./notify";
-import { matchingRules, newListingPush, type NotifyRule } from "./notifyRules";
+import { isQuiet, matchingRules, newListingPush, quietPriority, type NotifyPrefs } from "./notifyRules";
 import { SOURCES } from "./sources.generated";
 import { diff, epochDay, type SourceState } from "./state";
 import type { Env, Listing, SourceConfig } from "./types";
@@ -44,13 +44,16 @@ export async function runSource(
     const failures = Number((await env.STATE.get(failKey)) ?? "0") + 1;
     await env.STATE.put(failKey, String(failures));
     if (failures === FAILURE_ALERT_AT || (failures > FAILURE_ALERT_AT && failures % FAILURE_REALERT_EVERY === 0)) {
-      await push(env, {
-        title: `Lejebolig agent: ${source.name} fejler`,
-        message: `${failures} fejl i træk: ${message}`,
-        click: source.discover.url,
-        tags: ["warning"],
-        priority: 4,
-      }, fetcher);
+      const prefs = await notifyPrefs(env);
+      if (prefs.notify.on_site_errors !== false) {
+        await push(env, quietPriority({
+          title: `Lejebolig agent: ${source.name} fejler`,
+          message: `${failures} fejl i træk: ${message}`,
+          click: source.discover.url,
+          tags: ["warning"],
+          priority: 4,
+        }, isQuiet(prefs.notify.quiet_hours, prefs.country, now)), fetcher);
+      }
     }
     return { source: source.name, status: "error", error: message };
   }
@@ -76,9 +79,10 @@ export async function runSource(
   }
 
   const triggered: string[] = [];
-  const rules = result.triggers.length ? await notifyRules(env) : [];
+  const prefs = result.triggers.length ? await notifyPrefs(env) : null;
+  const quiet = prefs ? isQuiet(prefs.notify.quiet_hours, prefs.country, now) : false;
   for (const listing of result.triggers) {
-    await notifyNewListing(env, listing, rules, fetcher);
+    if (prefs) await notifyNewListing(env, listing, prefs.notify, quiet, fetcher);
     if (await dispatch(env, listing, fetcher)) triggered.push(listing.id);
     else {
       // Leave it as not-open so the next run retries the dispatch.
@@ -98,27 +102,27 @@ export async function runSource(
 
 const NOTIFIED_TTL = 14 * 24 * 3600;
 
-/** The Notifikationer tab's rules (profile.notify.rules). A D1 error must never stop the polling. */
-async function notifyRules(env: Env): Promise<NotifyRule[]> {
+/** Notification settings (profile.notify) and country. A D1 error must never stop the polling. */
+async function notifyPrefs(env: Env): Promise<{ notify: NotifyPrefs; country?: string }> {
   try {
-    const profile = await getSetting<{ notify?: { rules?: unknown } }>(env, "profile");
-    const rules = profile?.value?.notify?.rules;
-    return Array.isArray(rules) ? (rules as NotifyRule[]) : [];
+    const profile = await getSetting<{ notify?: NotifyPrefs; country?: string }>(env, "profile");
+    const notify = profile?.value?.notify;
+    return { notify: notify && typeof notify === "object" ? notify : {}, country: profile?.value?.country };
   } catch (err) {
-    console.error(`loading notification rules failed: ${err}`);
-    return [];
+    console.error(`loading notification settings failed: ${err}`);
+    return { notify: {} };
   }
 }
 
 /** "Ny bolig" push for a new listing that matches a rule. Once per listing, also if the dispatch is retried. */
-async function notifyNewListing(env: Env, listing: Listing, rules: NotifyRule[], fetcher: typeof fetch) {
-  const matched = matchingRules(rules, listing);
+async function notifyNewListing(env: Env, listing: Listing, prefs: NotifyPrefs, quiet: boolean, fetcher: typeof fetch) {
+  const matched = matchingRules(prefs.rules, listing);
   if (!matched.length) return;
   const key = `notified:${listing.source}:${listing.id}`;
   if ((await env.STATE.get(key)) !== null) return;
   await env.STATE.put(key, "1", { expirationTtl: NOTIFIED_TTL });
   try {
-    await push(env, newListingPush(listing, matched), fetcher);
+    await push(env, quietPriority(newListingPush(listing, matched), quiet), fetcher);
   } catch (err) {
     console.error(`new-listing push failed: ${err}`);
   }
@@ -129,7 +133,17 @@ export function sourcesForCron(cron: string | undefined, sources = SOURCES): Sou
   return cron === undefined ? sources : sources.filter((s) => (s.discover.cron ?? DEFAULT_CRON) === cron);
 }
 
-export async function runAll(env: Env, now: Date, fetcher: typeof fetch = fetch, sources?: SourceConfig[]) {
+/** "Last checked" for the dashboard: one D1 row per cron trigger (KV allows too few writes for this). */
+async function beat(env: Env, cron: string, now: Date) {
+  try {
+    await env.DB.prepare("INSERT INTO heartbeat (cron, at) VALUES (?1, ?2) ON CONFLICT (cron) DO UPDATE SET at = excluded.at")
+      .bind(cron, now.toISOString()).run();
+  } catch (err) {
+    console.error(`heartbeat failed: ${err}`);
+  }
+}
+
+export async function runAll(env: Env, now: Date, fetcher: typeof fetch = fetch, sources?: SourceConfig[], cron = "manual") {
   sources ??= await loadSources(env);
   if ((await env.STATE.get("ENABLED")) === "false") {
     console.log("kill switch: ENABLED=false in KV, skipping run");
@@ -144,6 +158,7 @@ export async function runAll(env: Env, now: Date, fetcher: typeof fetch = fetch,
     results.push(await runSource(env, source, now, fetcher));
   }
   console.log(JSON.stringify({ at: now.toISOString(), results }));
+  await beat(env, cron, now);
   return results;
 }
 
@@ -152,7 +167,7 @@ export default {
     ctx.waitUntil(
       (async () => {
         const sources = sourcesForCron(controller.cron, await loadSources(env));
-        await runAll(env, new Date(controller.scheduledTime), fetch, sources);
+        await runAll(env, new Date(controller.scheduledTime), fetch, sources, controller.cron);
       })(),
     );
   },

@@ -1,0 +1,143 @@
+import { extractListings } from "./adapters";
+import type { Env, Listing, SourceConfig } from "./types";
+
+/**
+ * Places for the dashboard map. Addresses are looked up with OpenStreetMap's Nominatim
+ * (https://operations.osmfoundation.org/policies/nominatim/): an identifying User-Agent,
+ * at most one request a second, and every answer cached in D1 so an address is looked up
+ * once. Only listing addresses are sent, never anything about the user.
+ */
+const NOMINATIM = "https://nominatim.openstreetmap.org";
+const DEFAULT_USER_AGENT = "bolig-agent/0.1 (low-volume personal rental watcher)";
+const PAUSE_MS = 1100;
+const NOT_FOUND_RETRY_DAYS = 30;
+/** How long a landlord's list page is reused for the map, so opening it often stays polite. */
+export const ACTIVE_CACHE_SECONDS = 300;
+
+export interface Place { lat: number; lon: number }
+export interface MapListing {
+  source: string; landlord: string; id: string; url: string; title: string | null; address: string | null;
+  zip: string | null; city: string | null; rent: number | null; m2: number | null; rooms: number | null;
+  image: string | null; lat?: number; lon?: number; approx?: boolean;
+}
+
+/** Live look-ups allowed in one request; the rest are filled in by the next request. */
+export class Budget {
+  constructor(public left: number, private sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))) {}
+  private used = 0;
+  async take(): Promise<boolean> {
+    if (this.left <= 0) return false;
+    if (this.used++ > 0) await this.sleep(PAUSE_MS);
+    this.left--;
+    return true;
+  }
+}
+
+const norm = (s: string) => s.toLocaleLowerCase("da").replace(/\s+/g, " ").trim();
+
+async function cached(env: Env, key: string): Promise<{ place: Place | null; fresh: boolean } | undefined> {
+  const row = await env.DB.prepare("SELECT lat, lon, at FROM geocode WHERE q = ?1").bind(key).first<{ lat: number | null; lon: number | null; at: string }>();
+  if (!row) return undefined;
+  if (row.lat === null || row.lon === null) {
+    const old = Date.now() - Date.parse(row.at) > NOT_FOUND_RETRY_DAYS * 86_400_000;
+    return { place: null, fresh: !old };
+  }
+  return { place: { lat: row.lat, lon: row.lon }, fresh: true };
+}
+
+async function remember(env: Env, key: string, place: Place | null) {
+  await env.DB.prepare(
+    "INSERT INTO geocode (q, lat, lon, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (q) DO UPDATE SET lat = excluded.lat, lon = excluded.lon, at = excluded.at",
+  ).bind(key, place?.lat ?? null, place?.lon ?? null, new Date().toISOString()).run();
+}
+
+async function nominatim(env: Env, params: Record<string, string>, fetcher: typeof fetch): Promise<Place | null> {
+  const url = `${NOMINATIM}/search?${new URLSearchParams({ format: "jsonv2", limit: "1", ...params })}`;
+  const res = await fetcher(url, { headers: { "User-Agent": env.USER_AGENT ?? DEFAULT_USER_AGENT, "Accept-Language": "da,en" } });
+  if (!res.ok) throw new Error(`Nominatim ${res.status}`);
+  const hits = (await res.json()) as { lat: string; lon: string }[];
+  return hits[0] ? { lat: Number(hits[0].lat), lon: Number(hits[0].lon) } : null;
+}
+
+/** A cached place, or a live look-up while the budget lasts. undefined = not looked up yet. */
+async function lookup(env: Env, key: string, params: Record<string, string>, budget: Budget, fetcher: typeof fetch): Promise<Place | null | undefined> {
+  const hit = await cached(env, key);
+  if (hit?.fresh) return hit.place;
+  if (!(await budget.take())) return hit ? hit.place : undefined;
+  try {
+    const place = await nominatim(env, params, fetcher);
+    await remember(env, key, place);
+    return place;
+  } catch (err) {
+    console.error(`geocode failed: ${err}`);
+    budget.left = 0; // the service is unhappy: stop for this request
+    return hit ? hit.place : undefined;
+  }
+}
+
+export function postcodePlace(env: Env, zip: string, country: string, budget: Budget, fetcher: typeof fetch = fetch) {
+  const code = zip.replace(/\s+/g, "");
+  return lookup(env, `z:${country}:${code}`, { postalcode: code, countrycodes: country }, budget, fetcher);
+}
+
+/** Small, stable offset so listings placed at a postcode's centre do not sit on top of each other. */
+function jitter(id: string): [number, number] {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0;
+  return [((h & 0xff) / 255 - 0.5) * 0.008, (((h >> 8) & 0xff) / 255 - 0.5) * 0.012];
+}
+
+/** Adds lat/lon: the exact address if found, else the postcode's centre (approx). Returns how many are still unplaced. */
+export async function place(env: Env, listings: MapListing[], country: string, budget: Budget, fetcher: typeof fetch = fetch, addresses = true): Promise<number> {
+  let pending = 0;
+  for (const l of listings) {
+    const where = [l.address, [l.zip, l.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+    let p: Place | null | undefined = null;
+    if (addresses && l.address && where) p = await lookup(env, `a:${country}:${norm(where)}`, { q: where, countrycodes: country }, budget, fetcher);
+    if (p) { Object.assign(l, p); continue; }
+    if (p === undefined) { pending++; continue; }
+    const z = l.zip ? await postcodePlace(env, l.zip, country, budget, fetcher) : null;
+    if (z) {
+      const [dLat, dLon] = jitter(`${l.source}:${l.id}`);
+      Object.assign(l, { lat: z.lat + dLat, lon: z.lon + dLon, approx: true });
+    } else if (z === undefined) pending++;
+  }
+  return pending;
+}
+
+/** Postcode (and neighbourhood) at a point on the map. */
+export async function reverse(env: Env, lat: number, lon: number, fetcher: typeof fetch = fetch) {
+  const url = `${NOMINATIM}/reverse?${new URLSearchParams({ format: "jsonv2", lat: String(lat), lon: String(lon), zoom: "16", addressdetails: "1" })}`;
+  const res = await fetcher(url, { headers: { "User-Agent": env.USER_AGENT ?? DEFAULT_USER_AGENT, "Accept-Language": "da,en" } });
+  if (!res.ok) throw new Error(`Nominatim ${res.status}`);
+  const a = ((await res.json()) as { address?: Record<string, string> }).address ?? {};
+  return { zip: a.postcode?.replace(/\s+/g, "") ?? null, area: a.suburb ?? a.city_district ?? a.city ?? a.town ?? null };
+}
+
+/** The listings that are open on the followed websites right now, read from their list pages (cached for a few minutes). */
+export async function activeListings(env: Env, sources: SourceConfig[], fetcher: typeof fetch = fetch, cache?: Cache): Promise<{ listings: MapListing[]; errors: string[] }> {
+  const listings: MapListing[] = [];
+  const errors: string[] = [];
+  const now = new Date().toISOString();
+  for (const s of sources.filter((x) => x.enabled)) {
+    try {
+      const req = new Request(s.discover.url, { headers: { "User-Agent": env.USER_AGENT ?? DEFAULT_USER_AGENT, Accept: "*/*" } });
+      let res = cache ? await cache.match(req) : undefined;
+      if (!res) {
+        const live = await fetcher(req);
+        if (!live.ok) throw new Error(`HTTP ${live.status}`);
+        const body = await live.text();
+        res = new Response(body, { headers: { "Cache-Control": `max-age=${ACTIVE_CACHE_SECONDS}` } });
+        if (cache) await cache.put(req, res.clone());
+      }
+      const found: Listing[] = await extractListings(await res.text(), s, now);
+      for (const l of found.filter((x) => x.open)) {
+        listings.push({ source: l.source, landlord: l.landlord, id: l.id, url: l.url, title: l.title, address: l.address, zip: l.zip,
+          city: l.city, rent: l.rent, m2: l.m2, rooms: l.rooms, image: l.images[0] ?? null });
+      }
+    } catch (err) {
+      errors.push(`${s.landlord || s.name}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return { listings, errors };
+}
