@@ -54,3 +54,24 @@ def test_defaults_send_everything_unchanged():
     send = notify.with_preferences(push, {}, None, at(23))
     send("Sendt: X", "msg", kind="submitted", priority=4)
     assert sent == [("Sendt: X", {"priority": 4})]
+
+
+def test_push_sends_the_ntfy_token(monkeypatch):
+    import httpx
+
+    from agent import notify
+
+    sent = {}
+
+    def fake_post(url, *, json, headers, timeout):
+        sent.update(url=url, json=json, headers=headers)
+        return httpx.Response(200, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(notify.httpx, "post", fake_post)
+    monkeypatch.setenv("NTFY_TOPIC", "t")
+    monkeypatch.setenv("NTFY_TOKEN", "tk_abc")
+    notify.push("Titel", "Besked")
+    assert sent["headers"] == {"Authorization": "Bearer tk_abc"}
+    monkeypatch.delenv("NTFY_TOKEN")
+    notify.push("Titel", "Besked")
+    assert sent["headers"] is None

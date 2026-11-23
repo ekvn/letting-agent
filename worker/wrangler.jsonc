@@ -1,6 +1,6 @@
 {
   // Detection Worker: polls sources every minute, diffs against KV, triggers GitHub Actions.
-  // Secrets (set with `npx wrangler secret put <NAME>`): GITHUB_TOKEN, GITHUB_REPO, NTFY_TOPIC, AGENT_TOKEN,
+  // Secrets (set with `npx wrangler secret put <NAME>`): GITHUB_TOKEN, GITHUB_REPO, NTFY_TOPIC, NTFY_TOKEN (optional), AGENT_TOKEN,
   // and DASHBOARD_PASSWORD to turn on the dashboard (leave it unset for ntfy only).
   "name": "bolig-agent",
   "main": "src/index.ts",

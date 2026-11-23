@@ -1,4 +1,8 @@
-"""Push notifications via ntfy (https://ntfy.sh). Set NTFY_TOPIC; NTFY_SERVER is optional."""
+"""Push notifications via ntfy (https://ntfy.sh). Set NTFY_TOPIC; NTFY_SERVER and NTFY_TOKEN are optional.
+
+NTFY_TOKEN is an access token from a (free) ntfy account. Without it ntfy.sh counts its daily
+message quota per IP address, and GitHub's and Cloudflare's addresses are shared with many others.
+"""
 
 from __future__ import annotations
 
@@ -32,7 +36,9 @@ def push(
         print(f"[push skipped, no NTFY_TOPIC]\n{title}\n{message}\n")
         return
     # JSON publishing keeps Danish characters intact (header-based publishing does not).
-    resp = httpx.post(os.environ.get("NTFY_SERVER", "https://ntfy.sh"), json=payload, timeout=15)
+    token = os.environ.get("NTFY_TOKEN")
+    headers = {"Authorization": f"Bearer {token}"} if token else None
+    resp = httpx.post(os.environ.get("NTFY_SERVER", "https://ntfy.sh"), json=payload, headers=headers, timeout=15)
     resp.raise_for_status()
 
 

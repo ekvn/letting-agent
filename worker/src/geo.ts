@@ -1,4 +1,5 @@
 import { extractListings } from "./adapters";
+import { pausedUntil, pauseFor, startPause } from "./backoff";
 import { readPrices, type DetailConfig } from "./detail";
 import { getSetting, loadSources } from "./settings";
 import type { Env, Listing, SourceConfig } from "./types";
@@ -228,6 +229,12 @@ export async function readListingPage(env: Env, source: string, id: string, list
   let rent: number | null = null, utilities: number | null = null, ok = 0;
   try {
     const res = await fetcher(url, { headers: { "User-Agent": env.USER_AGENT ?? DEFAULT_USER_AGENT, Accept: "text/html,*/*" } });
+    const pause = pauseFor(res, new Date());
+    if (pause !== null) {
+      // The site asked us to wait: pause the whole site, and don't store this page as failed.
+      await startPause(env, source, pause, new Date());
+      return { rent: null, utilities: null, ok: false };
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     ({ rent, utilities } = await readPrices(await res.text(), cfg));
     ok = 1;
@@ -291,7 +298,10 @@ export async function backfill(env: Env, fetcher: typeof fetch = fetch, opts = {
   const sources = await loadSources(env);
   const { listings } = await snapshotListings(env, sources);
   await withAgentFacts(env, listings);
-  const prices = (await fillPrices(env, listings, sources, new Budget(opts.prices), fetcher)).length;
+  // A site that asked for a pause gets no listing-page requests either.
+  const asking: SourceConfig[] = [];
+  for (const s of sources) if (!(await pausedUntil(env, s.name))) asking.push(s);
+  const prices = (await fillPrices(env, listings, asking, new Budget(opts.prices), fetcher)).length;
   const profile = (await getSetting<{ country?: string }>(env, "profile"))?.value;
   const country = /^[a-z]{2}$/.test(profile?.country ?? "") ? profile!.country! : "dk";
   const places = await place(env, listings, country, new Budget(opts.places), fetcher);

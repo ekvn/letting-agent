@@ -262,11 +262,13 @@ function renderKpis(o) {
     el("div", { class: "n" }, n), el("div", { class: "l" }, l), sub ? el("div", { class: "s" }, sub) : null)));
   $("kpi-more").textContent = tr(`Tilbud ${t.status_offer || 0} · Takket nej ${t.status_declined || 0} · Sprunget over ${t.skipped || 0} · Fejl ${t.errors || 0}`);
   $("source-chips").replaceChildren(...o.active.map((a) => {
-    const cls = !a.enabled ? "" : a.failures >= 5 ? "bad" : a.failures ? "warn" : "ok";
+    const paused = a.enabled && a.paused_until;
+    const cls = !a.enabled ? "" : paused ? "warn" : a.failures >= 5 ? "bad" : a.failures ? "warn" : "ok";
     const mode = a.mode === "http" ? (a.live ? "sender" : "prøvekørsel") : "kun push";
     return el("li", {}, el("span", { class: `dot ${cls}`, "aria-hidden": "true" }),
       el("span", {}, el("a", { href: a.url, target: "_blank", rel: "noopener", translate: "no" }, a.landlord), " ",
-        el("span", { class: `small ${a.failures ? "errors" : "muted"}` }, !a.enabled ? "" : a.failures ? `${a.failures} fejl i træk` : "OK")),
+        el("span", { class: `small ${a.failures && !paused ? "errors" : "muted"}`, title: paused ? tr("Hjemmesiden har bedt om færre forespørgsler. Agenten venter og tjekker igen bagefter.") : null },
+          !a.enabled ? "" : paused ? pauseText(a.paused_until) : a.failures ? `${a.failures} fejl i træk` : "OK")),
       el("span", { class: "muted" }, a.enabled ? `${a.open} ledige` : "slået fra"),
       el("span", { class: `badge ${a.mode === "http" ? (a.live ? "ok" : "") : "muted"}` }, mode));
   }));
@@ -400,9 +402,13 @@ function ago(iso) {
 const sendingSources = (o) => o.active.filter((a) => a.enabled && a.live && a.mode === "http");
 const sendsForReal = (o) => o.enabled && !o.dry_run && !o.force_dry_run && sendingSources(o).length > 0;
 
+/** "Pause til kl. 14:05": a site asked the agent to wait (HTTP 429/503 with Retry-After). */
+const pauseText = (until) => `Pause til kl. ${new Date(until).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }).replace(".", ":")}`;
+const isBroken = (a) => a.enabled && !a.paused_until && a.failures >= 5;
+
 function renderStatus(o) {
   const followed = o.active.filter((a) => a.enabled);
-  const broken = followed.filter((a) => a.failures >= 5).length;
+  const broken = followed.filter(isBroken).length;
   const minutes = o.last_check ? (Date.now() - Date.parse(o.last_check)) / 60_000 : Infinity;
   const healthy = o.enabled && minutes < 10 && !broken;
   const live = sendingSources(o).length;
@@ -489,7 +495,7 @@ const NEEDS_YOU = ["match", "stopped", "submit_failed"];
 function renderNeeds(o) {
   const since = Date.now() - 7 * 86_400_000;
   const apply = o.listings.filter((l) => NEEDS_YOU.includes(l.outcome) && !l.landlord_status && !l.dismissed && Date.parse(l.detected_at || l.updated_at) > since);
-  const broken = o.active.filter((a) => a.enabled && a.failures >= 5);
+  const broken = o.active.filter(isBroken);
   const soon = (o.viewings || []).filter((v) => { const t = Date.parse(v.viewing_at) - Date.now(); return t > 0 && t < 2 * 86_400_000; });
   const items = [
     ...soon.map((v) => el("li", {}, icon("calendar"), el("div", { class: "what" },
@@ -502,6 +508,9 @@ function renderNeeds(o) {
       el("span", { class: "muted" }, l.outcome === "match" ? "Søg selv: hjemmesiden sender ikke automatisk" : l.outcome === "stopped" ? "Søg selv: agenten stoppede (fx captcha)" : "Søg selv: afsendelsen fejlede")),
       el("a", { class: "btn small primary", href: l.url, target: "_blank", rel: "noopener" }, "Åbn annoncen"),
       READONLY ? null : el("button", { class: "btn small", type: "button", onclick: () => setStatus(l, "applied_manually") }, "Jeg har søgt"))),
+    ...(o.push_error ? [el("li", {}, icon("bell"), el("div", { class: "what" },
+      el("strong", {}, "Push kommer ikke frem"), el("span", { class: "muted" }, o.push_error.text)),
+      el("button", { class: "btn small", type: "button", "data-ro-ok": true, onclick: () => showTab("settings/notify") }, "Se notifikationer"))] : []),
     ...broken.map((a) => el("li", {}, icon("alert"), el("div", { class: "what" },
       el("strong", { translate: "no" }, a.landlord), el("span", { class: "muted" }, `Hjemmesiden fejler: ${a.failures} fejl i træk`)),
       el("button", { class: "btn small", type: "button", "data-ro-ok": true, onclick: () => showTab("settings/sources") }, "Se hjemmesider"))),
@@ -1770,6 +1779,9 @@ async function renderNotifyConnect() {
       if (!r.topic) { topicBox.replaceChildren(el("p", { class: "errors" }, "NTFY_TOPIC er ikke sat som secret på Workeren. Se README, trin 2.")); return; }
       const host = new URL(r.server).host;
       topicBox.replaceChildren(el("div", { class: "topic", translate: "no" }, r.topic),
+        r.error ? el("p", { class: "errors small" }, `Seneste push kom ikke frem: ${r.error.text}`) : null,
+        el("p", { class: "muted small" }, r.token ? "NTFY_TOKEN er sat: beskederne tælles på din ntfy-konto."
+          : "Uden NTFY_TOKEN deler Workeren ntfy's daglige kvote med andre på samme IP-adresse. Se README for at tilføje et token."),
         el("div", { class: "actions", style: "margin-top:8px" },
           el("button", { class: "btn small", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(r.topic); toast("Kopieret"); } catch { toast("Kunne ikke kopiere"); } } }, "Kopiér"),
           el("a", { class: "btn small", href: `ntfy://${host}/${encodeURIComponent(r.topic)}` }, "Åbn i ntfy-appen")));

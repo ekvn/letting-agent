@@ -1,7 +1,9 @@
 import { LANDLORD_STATUSES, setLandlordStatus, upcomingViewings } from "./api";
 import { DEMO_SUGGEST_DELAY_MS, demoSuggestion, demoTest, isDemoUrl } from "./demo";
 import { dispatchWorkflow } from "./github";
-import { push } from "./notify";
+import { push, pushErrorText, PUSH_ERROR_KEY, type PushError } from "./notify";
+import { pausedUntil } from "./backoff";
+import { TIMEZONES } from "./notifyRules";
 import { startSendNow } from "./sendnow";
 import { Budget, fillPrices, place, postcodePlace, reverse, snapshotListings, withAgentFacts, type MapListing } from "./geo";
 import { envFor, modeFrom, type Mode } from "./mode";
@@ -102,6 +104,7 @@ export async function overview(env: Env, mode: Mode = "live") {
       const state = await env.STATE.get<SourceState>(`state:${s.name}`, "json");
       const entries = Object.values(state ?? {});
       const failures = Number((await env.STATE.get(`fail:${s.name}`)) ?? "0");
+      const paused_until = mode === "live" ? await pausedUntil(env, s.name) : null;
       return {
         source: s.name,
         landlord: s.landlord,
@@ -113,6 +116,7 @@ export async function overview(env: Env, mode: Mode = "live") {
         known: entries.length,
         open: entries.filter(isOpenNow).length,
         failures,
+        paused_until,
       };
     }),
   );
@@ -127,6 +131,8 @@ export async function overview(env: Env, mode: Mode = "live") {
   return {
     mode,
     enabled: (await env.STATE.get("ENABLED")) !== "false",
+    // A push ntfy refused (live only); cleared by the next push that gets through.
+    push_error: mode === "live" ? await pushError(env) : null,
     totals: t,
     active,
     weekly: weekly.results,
@@ -191,18 +197,20 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
   if (path === "/notify/topic" && request.method === "GET") {
     // The topic works like a password; only the signed-in owner sees it, and only in live mode.
     if (mode !== "live" || ctx.readonly) return json({ topic: null });
-    return json({ topic: env.NTFY_TOPIC ?? null, server: env.NTFY_SERVER ?? "https://ntfy.sh" });
+    return json({ topic: env.NTFY_TOPIC ?? null, server: env.NTFY_SERVER ?? "https://ntfy.sh", token: !!env.NTFY_TOKEN,
+      error: await pushError(env) });
   }
 
   if (path === "/notify/test" && request.method === "POST") {
     if (mode !== "live") return json({ ok: false, errors: ["testbeskeden kan kun sendes i Live-tilstand"] }, 403);
     if (!env.NTFY_TOPIC) return json({ ok: false, errors: ["NTFY_TOPIC er ikke sat som secret på Workeren"] }, 409);
-    await push(env, {
+    const sent = await push(env, {
       title: "Lejebolig agent: testbesked",
       message: "Notifikationer virker. Nye boliger, der passer til dine regler, kommer her.",
       tags: ["bell"],
       priority: 3,
     });
+    if (!sent) return json({ ok: false, errors: [(await pushError(env))?.text ?? "ntfy tog ikke imod beskeden"] }, 502);
     return json({ ok: true });
   }
 
@@ -261,7 +269,10 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
       listings = snap.listings;
       // Never fetch a landlord's page from here: say which sites are not read yet or are failing.
       for (const s of snap.missing) errors.push(`${s.landlord || s.name}: ikke tjekket endnu`);
+      const clock = new Intl.DateTimeFormat("da-DK", { timeZone: TIMEZONES[country] ?? TIMEZONES.dk, hour: "2-digit", minute: "2-digit" });
       for (const s of sources.filter((x) => x.enabled && !snap.missing.includes(x))) {
+        const paused = await pausedUntil(env, s.name);
+        if (paused) { errors.push(`${s.landlord || s.name}: siden har bedt om en pause til kl. ${clock.format(new Date(paused)).replace(".", ":")}`); continue; }
         const fails = Number((await env.STATE.get(`fail:${s.name}`)) ?? "0");
         if (fails) errors.push(`${s.landlord || s.name}: siden svarer ikke (${fails} forsøg i træk)`);
       }
@@ -450,4 +461,10 @@ function withPageHeaders(res: Response, path = ""): Response {
   headers.set("X-Frame-Options", "DENY");
   headers.set("Referrer-Policy", "no-referrer");
   return new Response(res.body, { status: res.status, headers });
+}
+
+/** The last push ntfy refused, with a plain explanation, or null. */
+async function pushError(env: Env): Promise<(PushError & { text: string }) | null> {
+  const e = await env.STATE.get<PushError>(PUSH_ERROR_KEY, "json");
+  return e ? { ...e, text: pushErrorText(e) } : null;
 }

@@ -81,6 +81,7 @@ export interface Env {
   GITHUB_WORKFLOW?: string;
   GITHUB_REF?: string;
   NTFY_TOPIC?: string;
+  NTFY_TOKEN?: string; // secret, optional: an ntfy access token, so the quota is the account's, not the shared IP's
   NTFY_SERVER?: string;
   USER_AGENT?: string;
   MAX_TRIGGERS_PER_RUN?: string;

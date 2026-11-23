@@ -2,7 +2,7 @@ import { extractListings } from "./adapters";
 import { handleApi } from "./api";
 import { dispatchWorkflow } from "./github";
 import { envFor } from "./mode";
-import { push } from "./notify";
+import { push, pushErrorText, PUSH_ERROR_KEY, type PushError } from "./notify";
 import { getSetting, loadSources, putSetting, validateSources } from "./settings";
 import type { Env, Listing, SourceConfig } from "./types";
 
@@ -473,8 +473,11 @@ export async function runChecks(liveEnv: Env, origin: string, real: boolean, now
           status = res.status;
           return res;
         };
-        await push(liveEnv, { title: "[TEST] Systemtjek", message: "Push virker. Intet er sendt til en udlejer.", tags: ["test_tube"] }, spy);
-        if (status < 200 || status >= 300) throw new Error(`ntfy svarede ${status}`);
+        const sent = await push(liveEnv, { title: "[TEST] Systemtjek", message: "Push virker. Intet er sendt til en udlejer.", tags: ["test_tube"] }, spy);
+        if (!sent) {
+          const e = await liveEnv.STATE.get<PushError>(PUSH_ERROR_KEY, "json");
+          throw new Error(e ? pushErrorText(e) : `ntfy svarede ${status}`);
+        }
         return "sendt; tjek telefonen";
       }),
     );

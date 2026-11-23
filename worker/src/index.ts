@@ -7,6 +7,7 @@ import { dispatch } from "./github";
 import { push } from "./notify";
 import { isQuiet, matchingRules, newListingPush, quietPriority, type NotifyPrefs } from "./notifyRules";
 import { backfill, BACKFILL_CRON, saveSnapshot } from "./geo";
+import { pausedUntil, pauseFor, startPause } from "./backoff";
 import { SOURCES } from "./sources.generated";
 import { diff, epochDay, type SourceState } from "./state";
 import type { Env, Listing, SourceConfig } from "./types";
@@ -17,8 +18,9 @@ const FAILURE_REALERT_EVERY = 60;
 
 export interface SourceResult {
   source: string;
-  status: "disabled" | "seeded" | "ok" | "error" | "guarded";
+  status: "disabled" | "seeded" | "ok" | "error" | "guarded" | "paused";
   listings?: number;
+  until?: string; // "paused": when the site's pause ends
   triggered?: string[];
   error?: string;
 }
@@ -31,11 +33,23 @@ export async function runSource(
 ): Promise<SourceResult> {
   const stateKey = `state:${source.name}`;
   const failKey = `fail:${source.name}`;
+  // The site asked us to wait (Retry-After): don't ask again until the pause is over.
+  const paused = await pausedUntil(env, source.name, now);
+  if (paused) return { source: source.name, status: "paused", until: paused };
   let listings;
   try {
     const res = await fetcher(source.discover.url, {
       headers: { "User-Agent": env.USER_AGENT ?? DEFAULT_USER_AGENT, Accept: "*/*" },
     });
+    const pause = pauseFor(res, now);
+    if (pause !== null) {
+      // Not a failure: no failure count and no failure push, just a polite pause.
+      const until = await startPause(env, source.name, pause, now);
+      // Earlier answers like this were the same request to wait, not breakage.
+      if ((await env.STATE.get(failKey)) !== null) await env.STATE.delete(failKey);
+      console.log(`${source.name} asked for a pause (HTTP ${res.status}) until ${until}`);
+      return { source: source.name, status: "paused", until };
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     listings = await extractListings(await res.text(), source, now.toISOString());
     // An empty result almost always means the page changed, not that every listing is gone.

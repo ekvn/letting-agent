@@ -276,6 +276,21 @@ describe("notification test push", () => {
     }
     expect(JSON.parse(calls[0])).toMatchObject({ topic: "t", title: "Lejebolig agent: testbesked" });
   });
+
+  it("says why ntfy refused the test message", async () => {
+    const cookie = await loginCookie();
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ error: "limit reached: daily message quota reached" }), { status: 429 }));
+    try {
+      const res = (await handleDashboard(req("/ui/api/notify/test", { method: "POST", body: "{}",
+        headers: { Cookie: cookie, "X-Bolig-Agent": "1", "X-Bolig-Mode": "live" } }), e({ NTFY_TOPIC: "t" }), NOW))!;
+      expect(res.status).toBe(502);
+      expect(((await res.json()) as { errors: string[] }).errors[0]).toMatch(/daglige kvote/);
+    } finally {
+      spy.mockRestore();
+      await env.STATE.delete("push:error");
+    }
+  });
 });
 
 describe("overview and ntfy topic", () => {

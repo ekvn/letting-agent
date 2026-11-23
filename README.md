@@ -82,7 +82,7 @@ An added site is fetched from the next minute, but nothing is sent until you tur
 - **Your text, never the LLM's**: the message comes from your templates with a few placeholders; the LLM never writes, edits or picks it.
 - **One tap is one listing**: the *Send ansøgning* button is the only way past dry run or the score threshold, and only for the one listing it names. Its link is signed with `AGENT_TOKEN` and expires after 12 hours, a second tap within 10 minutes does nothing, `FORCE_DRY_RUN` and the kill switch still win, and the example text is never sent. Anyone who can read your ntfy topic can press it, so keep the topic secret.
 - **Demo and test cannot touch real data**: each mode has its own database (see the dashboard section).
-- **Polite fetching**: one request per source per poll, a descriptive User-Agent, heavy pages polled every 5 minutes. Opening the map sends no request to the landlords: it reads what the cron already saved. Missing prices and places are filled in by a background run every two minutes: one listing page and three addresses (OpenStreetMap's Nominatim, at most one a second), each looked up once and cached in D1. Each source's robots.txt was checked when its adapter was written (see `notes/`); check it again when you add a site.
+- **Polite fetching**: one request per source per poll, a descriptive User-Agent, heavy pages polled every 5 minutes. When a site answers 429, or 503 with `Retry-After` (for example a WordPress firewall rate limit), the agent pauses that site for as long as it asks (1 minute to 6 hours) and sends it nothing until then; a pause is not counted as a failure. Opening the map sends no request to the landlords: it reads what the cron already saved. Missing prices and places are filled in by a background run every two minutes: one listing page and three addresses (OpenStreetMap's Nominatim, at most one a second), each looked up once and cached in D1. Each source's robots.txt was checked when its adapter was written (see `notes/`); check it again when you add a site.
 
 ## Cost
 
@@ -115,6 +115,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 
 Install the ntfy app and subscribe to a long random topic, e.g. `bolig-` followed by 20 random characters. Anyone who knows the topic can read it, so treat it like a password.
 
+Recommended: create a free account on ntfy.sh and an access token (*Account → Access tokens*), and set it as `NTFY_TOKEN` in both places below. Without a token, ntfy.sh counts its daily message quota per IP address, and Cloudflare and GitHub send from addresses shared with many others, so the quota can be used up by someone else and your pushes stop for the rest of the day. The dashboard shows it under *Needs you* when ntfy refuses a push.
+
 ### 3. LLM key
 
 Create a free Gemini API key at <https://aistudio.google.com/apikey>.
@@ -133,6 +135,7 @@ Both files are git-ignored. Placeholders in the message: `{adresse}`, `{udlejer}
 ```bash
 gh secret set GEMINI_API_KEY
 gh secret set NTFY_TOPIC
+gh secret set NTFY_TOKEN                      # optional, recommended: an ntfy access token
 gh secret set PROFILE_YAML < config/profile.yaml
 gh secret set MESSAGE_MD < config/message.md
 ```
@@ -150,6 +153,7 @@ for db in bolig-agent bolig-agent-demo bolig-agent-test; do npx wrangler d1 migr
 npx wrangler secret put GITHUB_REPO           # you/letting-agent
 npx wrangler secret put GITHUB_TOKEN          # fine-grained token: this repo only, Actions read & write
 npx wrangler secret put NTFY_TOPIC
+npx wrangler secret put NTFY_TOKEN            # optional, recommended: the same ntfy access token
 npx wrangler secret put AGENT_TOKEN           # a long random string, shared with Actions
 npx wrangler deploy
 cd ..
