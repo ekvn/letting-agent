@@ -256,7 +256,7 @@ function renderListings() {
           return el("div", { style: "margin:6px 0" }, el("strong", {}, when(e.at)), " ", outcomeBadge(e.kind),
             d.seconds !== undefined ? el("span", { class: "muted" }, ` ${Math.round(d.seconds)} sek. efter opdagelse`) : null,
             d.summary ? el("div", { class: "preview" }, d.summary.join("\n")) : null,
-            proposal ? el("div", {}, el("p", {}, `AI-forslag (${proposal.confidence}/100): ${proposal.purpose}`),
+            proposal ? el("div", {}, el("p", {}, `LLM-forslag (${proposal.confidence}/100): ${proposal.purpose}`),
               ...(proposal.problems || []).map((x) => el("p", { class: "errors" }, x)),
               proposal.summary?.length ? el("div", { class: "preview" }, proposal.summary.join("\n")) : null,
               el("pre", { class: "preview" }, JSON.stringify(proposal.submit, null, 2))) : null);
@@ -413,7 +413,7 @@ function renderScoring() {
       return el("div", { class: `wish w-${w.weight}` }, weight,
         el("input", { value: w.text, maxlength: 200, "aria-label": "Ønske", placeholder: "fx Altan mod syd", oninput: (e) => { w.text = e.target.value; update(false); } }),
         el("button", { class: "btn small", type: "button", title: "Fjern", "aria-label": `Fjern ${w.text}`, onclick: () => { wishes.splice(i, 1); update(); } }, "×"));
-    }) : [el("p", { class: "muted" }, "Ingen ønsker endnu. Uden ønsker har AI'en intet at vurdere ud fra, så tilføj mindst ét.")]));
+    }) : [el("p", { class: "muted" }, "Ingen ønsker endnu. Uden ønsker har LLM'en intet at vurdere ud fra, så tilføj mindst ét.")]));
     const have = new Set(wishes.map((w) => w.text.trim().toLowerCase()));
     chips.replaceChildren(...WISH_SUGGESTIONS.filter(([t]) => !have.has(t.toLowerCase())).map(([t, wgt]) =>
       el("button", { type: "button", class: `chip-btn w-${wgt}`, title: `${tr(WEIGHTS[wgt])}: ${tr(WEIGHT_HELP[wgt])}`, onclick: () => { wishes.push({ text: tr(t), weight: wgt }); update(); } }, `+ ${tr(t)}`)));
@@ -461,13 +461,13 @@ function renderScoring() {
   $("scoring").replaceChildren(...[
     converted ? el("p", { class: "notice" }, "Din fritekst er delt op i punkter med en gættet vægt. Tjek dem, og gem.") : null,
     el("div", { class: "section first" }, el("h3", {}, "1. Bløde ønsker"),
-      el("p", { class: "muted" }, "Det, du gerne vil have, men som ikke kan tjekkes som et tal. AI'en giver hver bolig en score fra 0 til 100 ud fra dem. Vægt: ",
+      el("p", { class: "muted" }, "Det, du gerne vil have, men som ikke kan tjekkes som et tal. LLM'en (en sprogmodel, fx Gemini) giver hver bolig en score fra 0 til 100 ud fra dem. Vægt: ",
         ...Object.entries(WEIGHTS).map(([k, t], i) => el("span", {}, i ? " · " : "", el("strong", {}, t), ` ${WEIGHT_HELP[k]}`)), "."),
       rows,
       el("div", { class: "actions" }, el("button", { class: "btn", type: "button", onclick: () => { wishes.push({ text: "", weight: "nice" }); update(); rows.querySelector(".wish:last-child input")?.focus(); } }, "Tilføj ønske")),
       el("p", { class: "muted small" }, "Forslag (klik for at tilføje):"), chips),
-    el("div", { class: "section" }, el("h3", {}, "2. Det må AI'en se"),
-      el("p", { class: "muted" }, "Kun fakta om boligen. Dit navn, din kontaktinfo og din ansøgningstekst sendes aldrig til AI'en. Færre felter giver mindre at tage fejl af. Beskrivelsen er den vigtigste."),
+    el("div", { class: "section" }, el("h3", {}, "2. Det må LLM'en se"),
+      el("p", { class: "muted" }, "Kun fakta om boligen. Dit navn, din kontaktinfo og din ansøgningstekst sendes aldrig til LLM'en. Færre felter giver mindre at tage fejl af. Beskrivelsen er den vigtigste."),
       el("div", { class: "input-grid" }, ...inputBoxes),
       el("div", { class: "actions" },
         el("button", { class: "btn small", type: "button", onclick: () => { inputs.clear(); DEFAULT_LLM_INPUTS.forEach((k) => inputs.add(k)); renderScoringKeep(); } }, "Anbefalet"))),
@@ -476,10 +476,10 @@ function renderScoring() {
         el("label", {}, "Søg automatisk fra score", el("div", { class: "range-row" }, sendRange, sendAt))),
       scale, scaleText,
       el("p", { class: "muted small" }, "Push ved lav score slås til og fra under ", el("button", { class: "link", type: "button", "data-ro-ok": true, onclick: () => showTab("notify") }, "Notifikationer"), ".")),
-    el("details", { class: "section" }, el("summary", {}, "Sådan ser AI'en en bolig (forhåndsvisning)"),
+    el("details", { class: "section" }, el("summary", {}, "Sådan ser LLM'en en bolig (forhåndsvisning)"),
       el("p", { class: "muted small" }, "Med den nyeste bolig i oversigten. Beskrivelsen hentes fra annoncesiden, når agenten kører."), preview),
     errBox,
-    el("div", { class: "actions sticky-bar" }, el("button", { class: "btn primary", onclick: save }, "Gem AI-vurdering")),
+    el("div", { class: "actions sticky-bar" }, el("button", { class: "btn primary", onclick: save }, "Gem LLM-vurdering")),
   ].filter(Boolean));
   // "Anbefalet" redraws the checkboxes with the defaults, keeping unsaved wishes and thresholds.
   function renderScoringKeep() { inputBoxes.forEach((b, i) => { b.querySelector("input").checked = inputs.has(Object.keys(LLM_INPUTS)[i]); }); update(false); }
@@ -663,7 +663,7 @@ function renderMessage() {
         el("div", { class: "input-grid" }, ...srcBoxes),
         el("form", { class: "settings", onsubmit: (e) => e.preventDefault() }, field("Postnumre (komma)", zips), field("Min. værelser", minR), field("Maks. værelser", maxR))),
       el("div", { class: "section" }, el("h3", {}, "Tekst"),
-        el("p", { class: "muted" }, "Pladsholdere: ", ...PLACEHOLDERS.map((p) => el("code", { translate: "no" }, `{${p}} `)), " AI'en ændrer aldrig teksten."),
+        el("p", { class: "muted" }, "Pladsholdere: ", ...PLACEHOLDERS.map((p) => el("code", { translate: "no" }, `{${p}} `)), " LLM'en ændrer aldrig teksten."),
         ta, counter),
       el("div", { class: "section" }, el("h3", {}, "Forhåndsvisning"), sampleNote, preview),
       isDefault ? null : el("div", { class: "actions section" }, el("button", { class: "btn danger", type: "button", onclick: () => {
@@ -687,7 +687,7 @@ function renderMessage() {
   draw();
   $("message").replaceChildren(...[
     notSavedNotice("message", "Teksten"),
-    el("p", { class: "muted" }, "Du kan have flere tekster, fx en kort til udlejere med tegngrænse eller en til større lejligheder. Agenten vælger skabelon ud fra reglerne, og AI'en skriver aldrig teksten."),
+    el("p", { class: "muted" }, "Du kan have flere tekster, fx en kort til udlejere med tegngrænse eller en til større lejligheder. Agenten vælger skabelon ud fra reglerne, og LLM'en skriver aldrig teksten."),
     strip, editor, usage, errBox,
     el("div", { class: "actions sticky-bar" }, el("button", { class: "btn primary", onclick: save }, "Gem tekster")),
   ].filter(Boolean));
@@ -835,7 +835,7 @@ function renderNotify() {
     el("label", { class: "check" }, onFiltered, "Push for boliger, der ikke opfylder de faste krav"),
     el("div", { class: "low-push section" },
       el("label", { class: "check" }, onLow, el("span", {}, "Push ved lav score, fra score")), lowAt),
-    el("p", { class: "muted small" }, `Boliger med score fra ${sendAt} søges automatisk, så lav score betyder under ${sendAt}. Grænsen ændres under Kriterier → AI-vurdering.`),
+    el("p", { class: "muted small" }, `Boliger med score fra ${sendAt} søges automatisk, så lav score betyder under ${sendAt}. Grænsen ændres under Kriterier → LLM-vurdering.`),
     el("div", { class: "section" }, el("h3", {}, "Sendes altid"),
       el("p", { class: "muted small" }, "En push, når du skal søge selv, når agenten har søgt eller ville have søgt (prøvekørsel), når en ansøgning ikke blev sendt, og når agenten stoppede (fx ved en captcha) eller fejlede. De kan ikke slås fra, så du altid ved, hvad agenten har gjort.")),
     agentErr,
@@ -866,7 +866,7 @@ function renderSources() {
     const auto = s.submit?.mode === "http" && !problem;
     const mode = auto ? el("span", { class: "badge" }, FLOWS[s.submit.flow] || s.submit.flow)
       : s.submit?.mode === "http" ? el("span", { class: "badge bad", title: problem }, `ufuldstændig: ${problem}`)
-      : s.submit?.mode === "llm" ? el("span", { class: "badge warn" }, "AI-forslag") : el("span", { class: "badge muted" }, "kun push");
+      : s.submit?.mode === "llm" ? el("span", { class: "badge warn" }, "LLM-forslag") : el("span", { class: "badge muted" }, "kun push");
     return el("tr", {},
       el("td", {}, el("strong", {}, s.landlord || s.name), el("div", { class: "muted" }, s.name), el("a", { href: s.discover.url, target: "_blank", rel: "noopener", class: "muted" }, new URL(s.discover.url).host)),
       el("td", {}, mode),
@@ -1019,7 +1019,7 @@ function openAddSite() {
 
 async function pollSuggestion(id, url, status, errBox) {
   const started = Date.now();
-  const steps = ["Starter en kørsel i GitHub Actions…", "Henter siden og finder annoncekortene…", "AI'en foreslår felterne, og forslaget testes mod siden…", "Læser en annonceside og formularen…"];
+  const steps = ["Starter en kørsel i GitHub Actions…", "Henter siden og finder annoncekortene…", "LLM'en foreslår felterne, og forslaget testes mod siden…", "Læser en annonceside og formularen…"];
   for (;;) {
     const secs = Math.round((Date.now() - started) / 1000);
     const job = await api(`/suggest/${id}`);
@@ -1089,7 +1089,7 @@ function openSourceEditor(index, original, suggestion) {
   const det = src.detail || {};
   const detType = sel({ "": "– læses ikke", text_regex: "Sidens tekst + regex", embedded_json: "JSON i siden (avanceret)" }, det.type || "");
   const container = inp(det.container, { placeholder: "fx main (tom = hele siden)" });
-  const remove = inp((det.remove || []).join(", "), { placeholder: "fx .contact-person (fjernes, før AI'en ser siden)" });
+  const remove = inp((det.remove || []).join(", "), { placeholder: "fx .contact-person (fjernes, før LLM'en ser siden)" });
   const detRows = Object.entries(DETAIL_FIELDS).map(([name, label]) => {
     const spec = det.fields?.[name] || {};
     const value = name === "utilities" ? (spec.sum_regex || []).join("\n") : (spec.regex || "");
@@ -1099,7 +1099,7 @@ function openSourceEditor(index, original, suggestion) {
 
   // 4. applying
   const sub = src.submit || {};
-  const mode = sel({ manual: "Kun push (du søger selv)", http: "Udfyld og send formularen", llm: "AI foreslår felter (kun prøvekørsel)" }, sub.mode || "manual");
+  const mode = sel({ manual: "Kun push (du søger selv)", http: "Udfyld og send formularen", llm: "LLM foreslår felter (kun prøvekørsel)" }, sub.mode || "manual");
   const flow = sel(FLOWS, sub.flow || "form_post");
   const reason = inp(sub.reason, { placeholder: "Vises i pushen, fx: formularen har captcha" });
   const formSel = inp(sub.form_selector || (sub.form_id ? `form#${sub.form_id}` : ""), { placeholder: "fx form#apply" });
@@ -1299,7 +1299,7 @@ function renderChecks() {
     ...[[false, "Mock"], [true, "Rigtige integrationer"]].map(([real, label]) => el("button", { type: "button", role: "radio", "aria-checked": String(checkState.real === real),
       onclick: (e) => { checkState.real = real; toggle.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b === e.currentTarget))); explain.textContent = tr(EXPLAIN[real]); } }, label)));
   const EXPLAIN = {
-    false: "Mock: regelbaseret score i stedet for AI, og push skrives kun i GitHub-loggen. Koster intet.",
+    false: "Mock: regelbaseret score i stedet for LLM, og push skrives kun i GitHub-loggen. Koster intet.",
     true: "Rigtige integrationer: ét rigtigt Gemini-kald på testannoncen og en rigtig push med [TEST] i titlen. Stadig kun syntetiske data og Workerens egen testformular.",
   };
   const explain = el("p", { class: "muted" }, EXPLAIN[checkState.real]);
@@ -1361,7 +1361,7 @@ function renderRun(box, r) {
   for (const [key, label] of TIMING_STEPS) {
     if (key === "notified" || !t[key]) continue;
     let detail = `${secsBetween(r.created_at, t[key])} sek. efter start`;
-    if (key === "scored") detail += r.mock ? " · regelbaseret (mock)" : " · AI (Gemini)";
+    if (key === "scored") detail += r.mock ? " · regelbaseret (mock)" : " · LLM (Gemini)";
     steps.push(stepRow(true, label, detail));
   }
   if (r.submissions.length) steps.push(stepRow(true, "Claim (dedup + døgnloft)", `status ${r.submissions[0].status}`));

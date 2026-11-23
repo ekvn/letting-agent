@@ -65,7 +65,7 @@ A push for: sent, skipped (with reason), error, captcha. Pushes contain listing 
   - Demo/test only (403 in live): `PUT /api/settings/<key>`, `POST /api/listing-status`, `POST /api/demo/reset`, `POST /api/demo/state`.
 - The agent never sends for real without an approved `claim`. A dry run does not need the storage.
 - **Dashboard (optional):** the same Worker serves a protected site at `https://<worker>.<account>.workers.dev` (files in `worker/public/`, data from `/ui/api/*`). Turned on by setting `DASHBOARD_PASSWORD`; otherwise only the API and ntfy are active.
-- **Configuration in the dashboard:** criteria, AI assessment, notification rules, application texts, applicant details and websites.
+- **Configuration in the dashboard:** criteria, LLM assessment, notification rules, application texts, applicant details and websites.
   - D1 table `settings` (key, JSON value, version, changed by/when) + `settings_history` for rollback.
   - The Worker reads sources from D1. `config/sources/*.yaml` (your own, empty in the repository) is the default until sources are saved in the dashboard.
   - Actions fetch the profile and text via `GET /api/config` (read access with `AGENT_TOKEN`). Writing only happens from the dashboard after signing in.
