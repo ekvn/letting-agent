@@ -19,6 +19,35 @@ export interface MapListing {
   source: string; landlord: string; id: string; url: string; title: string | null; address: string | null;
   zip: string | null; city: string | null; rent: number | null; m2: number | null; rooms: number | null;
   image: string | null; lat?: number; lon?: number; approx?: boolean;
+  /** From the agent's own run, when it has looked at the listing: rent incl. utilities from the listing page, and its result. */
+  total_rent?: number | null; outcome?: string | null; reason?: string | null;
+}
+
+/**
+ * Adds what the agent already knows about these listings (D1): the total rent read from the
+ * listing page, the rent if the list page had none, and the agent's result (e.g. "filtered").
+ * The list page alone often lacks the rent, so without this the map cannot tell.
+ */
+export async function withAgentFacts(env: Env, listings: MapListing[]): Promise<void> {
+  const bySource = new Map<string, MapListing[]>();
+  for (const l of listings) bySource.set(l.source, [...(bySource.get(l.source) ?? []), l]);
+  for (const [source, items] of bySource) {
+    for (let i = 0; i < items.length; i += 90) {
+      const chunk = items.slice(i, i + 90);
+      const rows = await env.DB.prepare(
+        `SELECT id, rent, total_rent, outcome, reason FROM listings WHERE source = ?1 AND id IN (${chunk.map((_, j) => `?${j + 2}`).join(", ")})`,
+      ).bind(source, ...chunk.map((l) => l.id)).all<{ id: string; rent: number | null; total_rent: number | null; outcome: string | null; reason: string | null }>();
+      const known = new Map(rows.results.map((r) => [r.id, r]));
+      for (const l of chunk) {
+        const k = known.get(l.id);
+        if (!k) continue;
+        l.total_rent = k.total_rent;
+        l.rent ??= k.rent;
+        l.outcome = k.outcome;
+        l.reason = k.reason;
+      }
+    }
+  }
 }
 
 /** Live look-ups allowed in one request; the rest are filled in by the next request. */

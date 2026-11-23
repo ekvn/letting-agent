@@ -1025,13 +1025,49 @@ async function pickArea(m, latlng) {
   toast(`${name} (${code}) ${tr(on ? "er valgt" : "er fravalgt")}. ${tr("Husk at gemme.")}`);
 }
 
-function popupFor(l) {
-  const price = l.rent != null ? `${kr(l.rent)} ${tr("/ md.")}` : tr("Husleje ukendt");
+/**
+ * How a listing on the map compares with the hard criteria: "yes", "maybe" (a value the
+ * criteria need is not known yet, typically the rent, which some list pages leave out) or "no".
+ * Unlike hardMatch, an unknown value does not count as a match here, and what the agent
+ * learned from the listing page (total rent, "filtered") is used when it has looked.
+ */
+function mapMatch(sx, l) {
+  if (l.outcome === "filtered") return { state: "no", why: [l.reason ? `${tr("Agenten sorterede den fra")}: ${l.reason}` : tr("Agenten sorterede den fra")] };
+  const no = [], unknown = [];
+  const zips = sx.zip_codes || [], areas = (sx.areas || []).filter(Boolean);
+  if ((zips.length || areas.length) && !zipMatches(l.zip, zips) && !areaMatches(l, areas)) no.push(tr("uden for dine områder"));
+  const check = (v, lo, hi, what, fmt) => {
+    if (lo == null && hi == null) return;
+    if (typeof v !== "number") { unknown.push(tr(what)); return; }
+    if (lo != null && v < lo) no.push(`${tr(what)} ${fmt(v)} ${tr("under")} ${fmt(lo)}`);
+    if (hi != null && v > hi) no.push(`${tr(what)} ${fmt(v)} ${tr("over")} ${fmt(hi)}`);
+  };
+  const m2 = (v) => `${v} m²`, n = (v) => String(v);
+  check(l.m2, sx.min_m2, sx.max_m2, "størrelse", m2);
+  check(l.rooms, sx.min_rooms, sx.max_rooms, "værelser", n);
+  check(l.rent, sx.min_rent, sx.max_rent, "husleje", kr);
+  if (sx.max_total_rent != null) {
+    // The total incl. utilities when the agent has read it; else the rent alone, which can only rule a listing out.
+    if (typeof l.total_rent === "number") check(l.total_rent, null, sx.max_total_rent, "husleje i alt", kr);
+    else if (typeof l.rent === "number") { if (l.rent > sx.max_total_rent) no.push(`${tr("husleje")} ${kr(l.rent)} ${tr("over")} ${kr(sx.max_total_rent)}`); }
+    else unknown.push(tr("husleje"));
+  }
+  if (no.length) return { state: "no", why: no };
+  if (unknown.length) return { state: "maybe", why: unknown };
+  return { state: "yes", why: [] };
+}
+
+function popupFor(l, match) {
+  const price = l.total_rent != null ? `${kr(l.total_rent)} ${tr("i alt pr. md.")}` : l.rent != null ? `${kr(l.rent)} ${tr("+ aconto pr. md.")}` : tr("Husleje ukendt");
+  const verdict = match.state === "yes" ? el("div", { class: "fit yes" }, "Passer til dine krav")
+    : match.state === "maybe" ? el("div", { class: "fit maybe" }, `${tr("Passer måske")}: ${match.why.join(", ")} ${tr("kendes først på annoncesiden")}`)
+    : el("div", { class: "fit no" }, `${tr("Passer ikke")}: ${match.why.join(", ")}`);
   return el("div", { class: "map-popup" },
     el("strong", { translate: "no" }, l.title || l.address || l.id),
     el("div", { translate: "no" }, [l.address, [l.zip, l.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")),
     el("div", {}, [price, l.m2 ? `${l.m2} m²` : null, l.rooms ? `${l.rooms} ${tr("vær.")}` : null].filter(Boolean).join(" · ")),
     el("div", { class: "muted", translate: "no" }, l.landlord || l.source),
+    verdict,
     l.approx ? el("div", { class: "muted" }, "Omtrentlig placering (postnummer)") : null,
     el("a", { href: l.url, target: "_blank", rel: "noopener" }, "Åbn annoncen"));
 }
@@ -1042,20 +1078,22 @@ async function drawActive(m, id) {
   let d;
   try { d = await loadActive(m.tries > 0 && !activeCache.loading); } catch (e) { if (legend) legend.textContent = `${tr("Kunne ikke hente boligerne")}: ${e.message}`; return; }
   const sx = m.input ? { ...currentProfile().search, zip_codes: list(m.input.value) } : currentProfile().search || {};
-  const ok = css("--ok"), off = css("--muted");
+  const colour = { yes: css("--ok"), maybe: css("--warn"), no: css("--muted") };
   m.dots.clearLayers();
   const placed = d.listings.filter((l) => typeof l.lat === "number");
-  let matching = 0;
-  for (const l of placed) {
-    const match = hardMatch(sx, l);
-    if (match) matching++;
-    L.circleMarker([l.lat, l.lon], { radius: match ? 7 : 5, color: dark() ? "#0f1218" : "#ffffff", weight: 1.5, fillColor: match ? ok : off, fillOpacity: match ? 0.95 : 0.7 })
-      .bindPopup(popupFor(l)).addTo(m.dots);
+  const count = { yes: 0, maybe: 0, no: 0 };
+  // Draw the ones that do not match first, so a matching dot is never hidden under them.
+  const rated = placed.map((l) => [l, mapMatch(sx, l)]).sort((a, b) => ["no", "maybe", "yes"].indexOf(a[1].state) - ["no", "maybe", "yes"].indexOf(b[1].state));
+  for (const [l, match] of rated) {
+    count[match.state]++;
+    L.circleMarker([l.lat, l.lon], { radius: match.state === "yes" ? 7 : match.state === "maybe" ? 6 : 5, color: dark() ? "#0f1218" : "#ffffff",
+      weight: 1.5, fillColor: colour[match.state], fillOpacity: match.state === "no" ? 0.7 : 0.95 })
+      .bindPopup(popupFor(l, match)).addTo(m.dots);
   }
   if (!m.fitted && m.areasReady) await m.areasReady;
   if (!m.fitted) {
     // Criteria: the chosen areas. Listings: the listings that match. Else everything on the map.
-    const matching = placed.filter((l) => hardMatch(sx, l));
+    const matching = rated.filter(([, x]) => x.state === "yes").map(([l]) => l);
     const bounds = m.input && m.areaBounds ? m.areaBounds
       : matching.length ? L.latLngBounds(matching.map((l) => [l.lat, l.lon]))
       : placed.length ? L.latLngBounds(placed.map((l) => [l.lat, l.lon])) : m.areaBounds;
@@ -1063,8 +1101,10 @@ async function drawActive(m, id) {
   }
   if (legend) {
     legend.replaceChildren(...[
-      el("span", {}, el("span", { class: "dot ok", "aria-hidden": "true" }), ` ${tr(`${matching} passer til dine krav`)}`),
-      el("span", {}, el("span", { class: "dot", "aria-hidden": "true" }), ` ${tr(`${placed.length - matching} passer ikke`)}`),
+      el("span", {}, el("span", { class: "dot ok", "aria-hidden": "true" }), ` ${tr(`${count.yes} passer til dine krav`)}`),
+      count.maybe ? el("span", { title: tr("Prisen eller størrelsen står ikke på hjemmesidens liste. Agenten tjekker den på annoncesiden, før den søger.") },
+        el("span", { class: "dot warn", "aria-hidden": "true" }), ` ${tr(`${count.maybe} passer måske`)}`) : null,
+      el("span", {}, el("span", { class: "dot", "aria-hidden": "true" }), ` ${tr(`${count.no} passer ikke`)}`),
       el("span", { class: "muted" }, tr(`${d.listings.length} ledige boliger på dine hjemmesider`)),
       d.pending ? el("span", { class: "muted" }, tr(`Finder placering for ${d.pending} mere…`)) : null,
       ...(d.errors || []).map((x) => el("span", { class: "errors", translate: "no" }, x))].filter(Boolean));

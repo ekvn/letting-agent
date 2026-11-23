@@ -333,6 +333,19 @@ const EN = {
   "Ikke opfyldt": "Not met",
   "Ukendt": "Unknown",
   "Liste": "List",
+  "Agenten sorterede den fra": "The agent filtered it out",
+  "uden for dine områder": "outside your areas",
+  "størrelse": "size",
+  "værelser": "rooms",
+  "husleje": "rent",
+  "husleje i alt": "total rent",
+  "under": "below",
+  "over": "above",
+  "Passer til dine krav": "Matches your requirements",
+  "Passer måske": "Might match",
+  "kendes først på annoncesiden": "only known on the listing page",
+  "Passer ikke": "Does not match",
+  "Prisen eller størrelsen står ikke på hjemmesidens liste. Agenten tjekker den på annoncesiden, før den søger.": "The price or size is not on the website's list. The agent checks it on the listing page before it applies.",
   "klik for at vælge": "click to choose", "klik for at fravælge": "click to remove",
   "i alt pr. md.": "total per month", "+ aconto pr. md.": "+ utilities per month", "ukendt": "unknown",
   "/ md.": "/ month",
@@ -491,6 +504,7 @@ const EN_PATTERNS = [
   [/^Tag (.+) med$/, "Add $1"],
   [/^Åbne ansøgninger \((\d+)\)$/, "Open applications ($1)"],
   [/^Kunne ikke starte: (.*)$/s, "Could not start: $1"],
+  [/^(\d+) passer måske$/, "$1 might match"],
 ];
 
 function tr(s) {

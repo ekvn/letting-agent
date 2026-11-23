@@ -473,3 +473,7 @@ label > input, label > select, label > textarea { width: 100%; }
 }
 
 .wish select { padding-right: 26px; background-position: right 9px center; }
+.map-popup .fit { font-weight: 600; }
+.map-popup .fit.yes { color: var(--ok-text); }
+.map-popup .fit.maybe { color: var(--warn-text); }
+.map-popup .fit.no { color: var(--bad-text); }

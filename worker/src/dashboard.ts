@@ -3,7 +3,7 @@ import { DEMO_SUGGEST_DELAY_MS, demoSuggestion, demoTest, isDemoUrl } from "./de
 import { dispatchWorkflow } from "./github";
 import { push } from "./notify";
 import { startSendNow } from "./sendnow";
-import { activeListings, Budget, place, postcodePlace, reverse, type MapListing } from "./geo";
+import { activeListings, Budget, place, postcodePlace, reverse, withAgentFacts, type MapListing } from "./geo";
 import { envFor, modeFrom, type Mode } from "./mode";
 import { ensureTestProfile, runChecks, startTestRun, testRunStatus } from "./sandbox";
 import { testSource } from "./sourcetest";
@@ -257,11 +257,12 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
       ({ listings, errors } = await activeListings(env, await loadSources(env), fetch, typeof caches !== "undefined" ? caches.default : undefined));
     } else {
       const rows = await env.DB.prepare(
-        `SELECT source, id, url, title, address, zip, city, rent, m2, rooms, image FROM listings
+        `SELECT source, id, url, title, address, zip, city, rent, total_rent, m2, rooms, image, outcome, reason FROM listings
          WHERE dismissed = 0 ORDER BY detected_at DESC LIMIT 80`,
       ).all<MapListing>();
       listings = rows.results.map((r) => ({ ...r, landlord: r.source }));
     }
+    if (mode === "live") await withAgentFacts(env, listings);
     // Demo and test addresses are made up: only their postcodes are looked up.
     const pending = await place(env, listings, country, new Budget(mode === "live" ? 6 : 3), fetch, mode === "live");
     return json({ listings, pending, errors, country });

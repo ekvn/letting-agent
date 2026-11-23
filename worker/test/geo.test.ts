@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import cejBody from "../../tests/fixtures/cej/search_data.remix-deferred.txt?raw";
-import { activeListings, Budget, place, type MapListing } from "../src/geo";
+import { activeListings, Budget, place, withAgentFacts, type MapListing } from "../src/geo";
 import { CATALOG_SOURCES as SOURCES } from "../src/sources.generated";
 import type { Env } from "../src/types";
 
@@ -76,3 +76,16 @@ describe("active listings", () => {
     expect(errors[0]).toContain("503");
   });
 });
+
+describe("what the agent knows", () => {
+  it("adds the total rent and the result from the agent's own run", async () => {
+    await env.DB.prepare("DELETE FROM listings").run();
+    await env.DB.prepare(`INSERT INTO listings (source, id, url, rent, total_rent, outcome, reason, updated_at)
+      VALUES ('cej', '1', 'u', 28000, 29500, 'filtered', 'for dyr', '2026-11-20')`).run();
+    const known = listing({ rent: null }), unknown = listing({ id: "2", rent: null });
+    await withAgentFacts(e(), [known, unknown]);
+    expect(known).toMatchObject({ rent: 28000, total_rent: 29500, outcome: "filtered", reason: "for dyr" });
+    expect(unknown.total_rent).toBeUndefined();
+  });
+});
+
