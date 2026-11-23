@@ -3,7 +3,7 @@ import { DEMO_SUGGEST_DELAY_MS, demoSuggestion, demoTest, isDemoUrl } from "./de
 import { dispatchWorkflow } from "./github";
 import { push } from "./notify";
 import { startSendNow } from "./sendnow";
-import { activeListings, Budget, place, postcodePlace, reverse, withAgentFacts, type MapListing } from "./geo";
+import { activeListings, Budget, fillPrices, place, postcodePlace, reverse, withAgentFacts, type MapListing } from "./geo";
 import { envFor, modeFrom, type Mode } from "./mode";
 import { ensureTestProfile, runChecks, startTestRun, testRunStatus } from "./sandbox";
 import { testSource } from "./sourcetest";
@@ -252,9 +252,13 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
     // Open listings on the followed websites, placed on the map. Demo and test use their own listings.
     const profile = (await getSetting<{ country?: string }>(env, "profile"))?.value;
     const country = /^[a-z]{2}$/.test(profile?.country ?? "") ? profile!.country! : "dk";
-    let listings: MapListing[], errors: string[] = [];
+    let listings: MapListing[], errors: string[] = [], pricePending = 0;
     if (mode === "live") {
-      ({ listings, errors } = await activeListings(env, await loadSources(env), fetch, typeof caches !== "undefined" ? caches.default : undefined));
+      const sources = await loadSources(env);
+      ({ listings, errors } = await activeListings(env, sources, fetch, typeof caches !== "undefined" ? caches.default : undefined));
+      await withAgentFacts(env, listings);
+      // Listing pages for prices the list page leaves out: two per request, read once each.
+      pricePending = await fillPrices(env, listings, sources, new Budget(2));
     } else {
       const rows = await env.DB.prepare(
         `SELECT source, id, url, title, address, zip, city, rent, total_rent, m2, rooms, image, outcome, reason FROM listings
@@ -262,10 +266,9 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
       ).all<MapListing>();
       listings = rows.results.map((r) => ({ ...r, landlord: r.source }));
     }
-    if (mode === "live") await withAgentFacts(env, listings);
     // Demo and test addresses are made up: only their postcodes are looked up.
     const pending = await place(env, listings, country, new Budget(mode === "live" ? 6 : 3), fetch, mode === "live");
-    return json({ listings, pending, errors, country });
+    return json({ listings, pending, price_pending: pricePending, errors, country });
   }
 
   if (path === "/geo/reverse" && request.method === "GET") {

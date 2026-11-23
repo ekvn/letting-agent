@@ -505,6 +505,7 @@ const EN_PATTERNS = [
   [/^Åbne ansøgninger \((\d+)\)$/, "Open applications ($1)"],
   [/^Kunne ikke starte: (.*)$/s, "Could not start: $1"],
   [/^(\d+) passer måske$/, "$1 might match"],
+  [/^Henter priser for (\d+) mere fra annoncesiderne…$/, "Getting prices for $1 more from the listing pages…"],
 ];
 
 function tr(s) {

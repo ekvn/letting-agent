@@ -1,4 +1,5 @@
 import { extractListings } from "./adapters";
+import { readPrices, type DetailConfig } from "./detail";
 import type { Env, Listing, SourceConfig } from "./types";
 
 /**
@@ -143,6 +144,11 @@ export async function reverse(env: Env, lat: number, lon: number, fetcher: typeo
   return { zip: a.postcode?.replace(/\s+/g, "") ?? null, area: a.suburb ?? a.city_district ?? a.city ?? a.town ?? null };
 }
 
+/** List pages kept in this Worker's memory too: the Cache API does nothing on a workers.dev address. */
+const listPages = new Map<string, { body: string; at: number }>();
+/** For tests: forget the list pages kept in memory. */
+export const forgetListPages = () => listPages.clear();
+
 /** The listings that are open on the followed websites right now, read from their list pages (cached for a few minutes). */
 export async function activeListings(env: Env, sources: SourceConfig[], fetcher: typeof fetch = fetch, cache?: Cache): Promise<{ listings: MapListing[]; errors: string[] }> {
   const listings: MapListing[] = [];
@@ -151,11 +157,13 @@ export async function activeListings(env: Env, sources: SourceConfig[], fetcher:
   for (const s of sources.filter((x) => x.enabled)) {
     try {
       const req = new Request(s.discover.url, { headers: { "User-Agent": env.USER_AGENT ?? DEFAULT_USER_AGENT, Accept: "*/*" } });
-      let res = cache ? await cache.match(req) : undefined;
+      const kept = listPages.get(s.discover.url);
+      let res = kept && Date.now() - kept.at < ACTIVE_CACHE_SECONDS * 1000 ? new Response(kept.body) : cache ? await cache.match(req) : undefined;
       if (!res) {
         const live = await fetcher(req);
         if (!live.ok) throw new Error(`HTTP ${live.status}`);
         const body = await live.text();
+        listPages.set(s.discover.url, { body, at: Date.now() });
         res = new Response(body, { headers: { "Cache-Control": `max-age=${ACTIVE_CACHE_SECONDS}` } });
         if (cache) await cache.put(req, res.clone());
       }
@@ -170,3 +178,60 @@ export async function activeListings(env: Env, sources: SourceConfig[], fetcher:
   }
   return { listings, errors };
 }
+
+const RETRY_FAILED_DAYS = 7;
+
+/**
+ * Fills in the price of listings whose list page does not show it (e.g. Capital Bolig), by
+ * reading each listing's own page once with the adapter's `detail` rules and keeping the result
+ * in D1 (`page_facts`). Only a few pages per request, one second apart, so the landlord's site
+ * sees no more than a person clicking through. Returns how many are still waiting.
+ */
+export async function fillPrices(env: Env, listings: MapListing[], sources: SourceConfig[], budget: Budget, fetcher: typeof fetch = fetch): Promise<number> {
+  const detailOf = new Map(sources.map((s) => [s.name, s.detail as DetailConfig | undefined]));
+  const wanted = listings.filter((l) => l.total_rent == null && ["text_regex", "embedded_json"].includes(detailOf.get(l.source)?.type ?? ""));
+  if (!wanted.length) return 0;
+  // Unknown rent first: those are the ones the map cannot judge at all.
+  wanted.sort((a, b) => Number(a.rent != null) - Number(b.rent != null));
+  const apply = (l: MapListing, rent: number | null, utilities: number | null) => {
+    l.rent ??= rent;
+    if (l.rent != null && utilities != null) l.total_rent = l.rent + utilities;
+  };
+  const stored = new Map<string, { rent: number | null; utilities: number | null; ok: number; at: string }>();
+  const bySource = new Map<string, MapListing[]>();
+  for (const l of wanted) bySource.set(l.source, [...(bySource.get(l.source) ?? []), l]);
+  for (const [source, items] of bySource) {
+    for (let i = 0; i < items.length; i += 90) {
+      const chunk = items.slice(i, i + 90);
+      const rows = await env.DB.prepare(
+        `SELECT id, rent, utilities, ok, at FROM page_facts WHERE source = ?1 AND id IN (${chunk.map((_, j) => `?${j + 2}`).join(", ")})`,
+      ).bind(source, ...chunk.map((l) => l.id)).all<{ id: string; rent: number | null; utilities: number | null; ok: number; at: string }>();
+      for (const r of rows.results) stored.set(`${source}:${r.id}`, r);
+    }
+  }
+  let pending = 0;
+  for (const l of wanted) {
+    const row = stored.get(`${l.source}:${l.id}`);
+    const stale = row && !row.ok && Date.now() - Date.parse(row.at) > RETRY_FAILED_DAYS * 86_400_000;
+    if (row && !stale) { apply(l, row.rent, row.utilities); continue; }
+    if (!(await budget.take())) { pending++; continue; }
+    const cfg = detailOf.get(l.source)!;
+    const url = (cfg.url ?? "{url}").replace("{url}", l.url).replace("{id}", encodeURIComponent(l.id));
+    let rent: number | null = null, utilities: number | null = null, ok = 0;
+    try {
+      const res = await fetcher(url, { headers: { "User-Agent": env.USER_AGENT ?? DEFAULT_USER_AGENT, Accept: "text/html,*/*" } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      ({ rent, utilities } = await readPrices(await res.text(), cfg));
+      ok = 1;
+    } catch (err) {
+      console.error(`reading the listing page failed (${l.source}:${l.id}): ${err}`);
+    }
+    await env.DB.prepare(
+      `INSERT INTO page_facts (source, id, rent, utilities, ok, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+       ON CONFLICT (source, id) DO UPDATE SET rent = excluded.rent, utilities = excluded.utilities, ok = excluded.ok, at = excluded.at`,
+    ).bind(l.source, l.id, rent, utilities, ok, new Date().toISOString()).run();
+    apply(l, rent, utilities);
+  }
+  return pending;
+}
+

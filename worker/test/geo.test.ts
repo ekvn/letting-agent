@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import cejBody from "../../tests/fixtures/cej/search_data.remix-deferred.txt?raw";
-import { activeListings, Budget, place, withAgentFacts, type MapListing } from "../src/geo";
+import { activeListings, Budget, forgetListPages, place, withAgentFacts, type MapListing } from "../src/geo";
 import { CATALOG_SOURCES as SOURCES } from "../src/sources.generated";
 import type { Env } from "../src/types";
 
@@ -25,7 +25,7 @@ const listing = (over: Partial<MapListing> = {}): MapListing => ({
   zip: "1850", city: "Frederiksberg C", rent: 12000, m2: 70, rooms: 3, image: null, ...over,
 });
 
-beforeEach(async () => { await env.DB.prepare("DELETE FROM geocode").run(); });
+beforeEach(async () => { await env.DB.prepare("DELETE FROM geocode").run(); forgetListPages(); });
 
 describe("placing listings on the map", () => {
   it("uses the address, caches it, and sends a User-Agent", async () => {
@@ -66,6 +66,15 @@ describe("active listings", () => {
     expect(errors).toEqual([]);
     expect(listings.length).toBeGreaterThan(0);
     expect(listings.every((l) => l.source === "cej" && l.url)).toBe(true);
+  });
+
+  it("keeps a list page in memory for a few minutes", async () => {
+    const cej = SOURCES.find((s) => s.name === "cej")!;
+    let calls = 0;
+    const fetcher = (async () => { calls++; return new Response(cejBody); }) as typeof fetch;
+    await activeListings(e(), [cej], fetcher);
+    await activeListings(e(), [cej], fetcher);
+    expect(calls).toBe(1);
   });
 
   it("reports a failing website without stopping the rest", async () => {

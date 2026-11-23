@@ -1107,11 +1107,12 @@ async function drawActive(m, id) {
       el("span", {}, el("span", { class: "dot", "aria-hidden": "true" }), ` ${tr(`${count.no} passer ikke`)}`),
       el("span", { class: "muted" }, tr(`${d.listings.length} ledige boliger på dine hjemmesider`)),
       d.pending ? el("span", { class: "muted" }, tr(`Finder placering for ${d.pending} mere…`)) : null,
+      d.price_pending ? el("span", { class: "muted" }, tr(`Henter priser for ${d.price_pending} mere fra annoncesiderne…`)) : null,
       ...(d.errors || []).map((x) => el("span", { class: "errors", translate: "no" }, x))].filter(Boolean));
   }
-  if (d.pending && m.tries < 10) {
+  if ((d.pending || d.price_pending) && m.tries < 15) {
     m.tries++;
-    setTimeout(() => { if ($(id).offsetParent !== null) drawActive(m, id); }, 8000);
+    setTimeout(() => { if ($(id).offsetParent !== null) drawActive(m, id); }, 10_000);
   } else m.tries = 0;
 }
 
