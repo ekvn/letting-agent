@@ -1109,7 +1109,7 @@ async function drawActive(m, id) {
       d.pending ? el("span", { class: "muted" }, tr(`${d.pending} placeringer findes i baggrunden`)) : null,
       d.price_pending ? el("span", { class: "muted", title: tr("Agenten læser én annonceside ad gangen i baggrunden, så udlejernes sider ikke belastes.") },
         tr(`${d.price_pending} priser hentes i baggrunden`)) : null,
-      ...(d.errors || []).map((x) => el("span", { class: "errors", translate: "no" }, x))].filter(Boolean));
+      ...(d.errors || []).map((x) => el("span", { class: "errors", translate: "no" }, tr(x)))].filter(Boolean));
   }
   if ((d.pending || d.price_pending) && m.tries < 10) {
     m.tries++;

@@ -508,6 +508,8 @@ const EN_PATTERNS = [
   [/^(\d+) passer måske$/, "$1 might match"],
   [/^(\d+) priser hentes i baggrunden$/, "$1 prices are being read in the background"],
   [/^(\d+) placeringer findes i baggrunden$/, "$1 places are being found in the background"],
+  [/^(.+): ikke tjekket endnu$/, "$1: not checked yet"],
+  [/^(.+): siden svarer ikke \((\d+) forsøg i træk\)$/, "$1: the site is not answering ($2 tries in a row)"],
 ];
 
 function tr(s) {

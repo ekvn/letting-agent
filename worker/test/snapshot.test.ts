@@ -87,3 +87,20 @@ describe("the map reads only the database", () => {
     } finally { spy.mockRestore(); }
   });
 });
+
+describe("sites without a snapshot or failing", () => {
+  it("are reported, never fetched", async () => {
+    await putSetting(e(), "sources", [capital, { ...cej, enabled: true }], "t", NOW);
+    await saveSnapshot(e(), "capitalbolig", [listing("a")], NOW);
+    await env.STATE.put("fail:capitalbolig", "4");
+    const login = (await handleDashboard(new Request("https://w.example/login", { method: "POST", body: new URLSearchParams({ password: "pw" }) }), e(), NOW))!;
+    const cookie = login.headers.get("Set-Cookie")!.split(";")[0];
+    const spy = vi.spyOn(globalThis, "fetch");
+    try {
+      const body = (await (await handleDashboard(new Request("https://w.example/ui/api/active", { headers: { Cookie: cookie } }), e(), NOW))!.json()) as any;
+      expect(spy).not.toHaveBeenCalled();
+      expect(body.errors).toEqual(["CEJ Udlejning: ikke tjekket endnu", "Capital Bolig: siden svarer ikke (4 forsøg i træk)"]);
+    } finally { spy.mockRestore(); }
+  });
+});
+

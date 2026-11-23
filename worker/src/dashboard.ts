@@ -3,7 +3,7 @@ import { DEMO_SUGGEST_DELAY_MS, demoSuggestion, demoTest, isDemoUrl } from "./de
 import { dispatchWorkflow } from "./github";
 import { push } from "./notify";
 import { startSendNow } from "./sendnow";
-import { activeListings, Budget, fillPrices, place, postcodePlace, reverse, snapshotListings, withAgentFacts, type MapListing } from "./geo";
+import { Budget, fillPrices, place, postcodePlace, reverse, snapshotListings, withAgentFacts, type MapListing } from "./geo";
 import { envFor, modeFrom, type Mode } from "./mode";
 import { ensureTestProfile, runChecks, startTestRun, testRunStatus } from "./sandbox";
 import { testSource } from "./sourcetest";
@@ -259,11 +259,11 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
       const sources = await loadSources(env);
       const snap = await snapshotListings(env, sources);
       listings = snap.listings;
-      if (snap.missing.length) {
-        // Only right after a site is added, before the cron has saved it.
-        const live = await activeListings(env, snap.missing, fetch, typeof caches !== "undefined" ? caches.default : undefined);
-        listings.push(...live.listings);
-        errors = live.errors;
+      // Never fetch a landlord's page from here: say which sites are not read yet or are failing.
+      for (const s of snap.missing) errors.push(`${s.landlord || s.name}: ikke tjekket endnu`);
+      for (const s of sources.filter((x) => x.enabled && !snap.missing.includes(x))) {
+        const fails = Number((await env.STATE.get(`fail:${s.name}`)) ?? "0");
+        if (fails) errors.push(`${s.landlord || s.name}: siden svarer ikke (${fails} forsøg i træk)`);
       }
       await withAgentFacts(env, listings);
       pricePending = (await fillPrices(env, listings, sources, new Budget(0))).length;
