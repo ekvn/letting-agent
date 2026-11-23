@@ -181,7 +181,7 @@ canvas { max-height: 280px; }
 /* LLM scoring */
 .section.first { margin-top: 0; }
 .wishes { display: grid; gap: 8px; margin-bottom: 8px; }
-.wish { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; align-items: center; }
+.wish { display: grid; grid-template-columns: 132px 1fr auto; gap: 8px; align-items: center; }
 .wish select { border-left: 3px solid var(--accent); }
 .wish.w-must select { border-left-color: var(--bad); }
 .wish.w-nice select { border-left-color: var(--ok); }
@@ -206,7 +206,7 @@ canvas { max-height: 280px; }
 @media (max-width: 600px) {
   .thresholds { grid-template-columns: 1fr 90px; }
   .thresholds > label:first-child { grid-column: 1 / -1; }
-  .wish { grid-template-columns: 96px 1fr auto; }
+  .wish { grid-template-columns: 118px 1fr auto; }
 }
 
 /* language switch and message templates */
@@ -471,3 +471,5 @@ label > input, label > select, label > textarea { width: 100%; }
   .stack-table td.cell-wide { grid-column: 1 / -1; }
   .stack-table td.cell-end { grid-column: 1 / -1; justify-items: start; }
 }
+
+.wish select { padding-right: 26px; background-position: right 9px center; }

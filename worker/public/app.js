@@ -886,6 +886,12 @@ function areaOutline(areas) {
   }
   return [...seen.values()].filter(Boolean);
 }
+/** Rough size of a ring (degrees², enough to find an area's main shape). */
+function ringArea(ring) {
+  let sum = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) sum += (ring[j][1] + ring[i][1]) * (ring[j][0] - ring[i][0]);
+  return Math.abs(sum / 2);
+}
 /** The name for a chosen pattern: a Copenhagen neighbourhood, else the postcode's own name. */
 function areaName(dk, pattern) {
   const known = DK_AREAS.find((a) => a[1] === pattern);
@@ -928,7 +934,8 @@ async function showMap(id, input = null) {
     input.addEventListener("input", () => { drawAreas(m); if (activeCache.data) drawActive(m, id); });
   }
   setTimeout(() => m.map.invalidateSize(), 60);
-  drawAreas(m);
+  m.areasReady = drawAreas(m);
+  await m.areasReady;
   await drawActive(m, id);
 }
 
@@ -941,6 +948,7 @@ async function drawAreas(m) {
   let dk = null;
   try { dk = await loadDkAreas(); } catch { /* fall back to circles below */ }
   m.areas.clearLayers();
+  let bounds = null;
   const country = currentProfile().country || "dk";
   for (const z of zips) {
     const areas = dk && country === "dk" ? areasFor(dk, z) : [];
@@ -949,9 +957,12 @@ async function drawAreas(m) {
       // border shows where it meets another area.
       L.polygon(areas.flatMap((a) => a.polys), { pane: "areas", stroke: false, fillColor: accent, fillOpacity: 0.16, interactive: false }).addTo(m.areas);
       L.polyline(areaOutline(areas), { pane: "borders", color: accent, weight: 2.5, opacity: 0.9, lineCap: "round", interactive: false }).addTo(m.areas);
-      const biggest = areas.flatMap((a) => a.polys).sort((p, q) => q[0].length - p[0].length)[0];
+      const biggest = areas.flatMap((a) => a.polys).sort((p, q) => ringArea(q[0]) - ringArea(p[0]))[0];
+      // The view fits each area's main shape, not its small islands far out (e.g. by Saltholm).
+      const main = L.polygon(biggest).getBounds();
+      bounds = bounds ? bounds.extend(main) : main;
       L.tooltip({ permanent: true, direction: "center", className: "area-label", interactive: false })
-        .setLatLng(L.polygon(biggest).getBounds().getCenter()).setContent(areaName(dk, z)).addTo(m.areas);
+        .setLatLng(main.getCenter()).setContent(areaName(dk, z)).addTo(m.areas);
       continue;
     }
     // Outside Denmark (or without the boundary file): a circle at the postcode's centre.
@@ -962,6 +973,7 @@ async function drawAreas(m) {
     const c = known ? known[2] : zipCentres[z.split("-")[0]] && [zipCentres[z.split("-")[0]].lat, zipCentres[z.split("-")[0]].lon];
     if (c) L.circle(c, { radius: known ? known[3] : 900, color: accent, weight: 2, fillColor: accent, fillOpacity: 0.12 }).bindTooltip(known ? known[0] : z).addTo(m.areas);
   }
+  m.areaBounds = bounds;
 }
 
 /** The area a tap or click hits: a Copenhagen neighbourhood as a whole, else the postcode area. */
@@ -1040,9 +1052,14 @@ async function drawActive(m, id) {
     L.circleMarker([l.lat, l.lon], { radius: match ? 7 : 5, color: dark() ? "#0f1218" : "#ffffff", weight: 1.5, fillColor: match ? ok : off, fillOpacity: match ? 0.95 : 0.7 })
       .bindPopup(popupFor(l)).addTo(m.dots);
   }
-  if (!m.fitted && placed.length) {
-    m.map.fitBounds(L.latLngBounds(placed.map((l) => [l.lat, l.lon])), { padding: [30, 30], maxZoom: 14 });
-    m.fitted = true;
+  if (!m.fitted && m.areasReady) await m.areasReady;
+  if (!m.fitted) {
+    // Criteria: the chosen areas. Listings: the listings that match. Else everything on the map.
+    const matching = placed.filter((l) => hardMatch(sx, l));
+    const bounds = m.input && m.areaBounds ? m.areaBounds
+      : matching.length ? L.latLngBounds(matching.map((l) => [l.lat, l.lon]))
+      : placed.length ? L.latLngBounds(placed.map((l) => [l.lat, l.lon])) : m.areaBounds;
+    if (bounds) { m.map.fitBounds(bounds, { padding: [24, 24], maxZoom: 14 }); m.fitted = true; }
   }
   if (legend) {
     legend.replaceChildren(...[
