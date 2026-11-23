@@ -307,6 +307,11 @@ describe("install as an app", () => {
       const res = (await handleDashboard(req(path), e(), NOW))!;
       expect(res.status, path).toBe(200);
     }
+    const areas = (await handleDashboard(req("/geo/dk-areas.json"), e(), NOW))!;
+    expect(areas.status).toBe(200);
+    expect(areas.headers.get("Cache-Control")).toContain("max-age");
+    const dk = (await areas.json()) as any;
+    expect(dk.postcodes.some((p: any) => p[0] === "2100")).toBe(true);
     const manifest = (await (await handleDashboard(req("/manifest.webmanifest"), e(), NOW))!.json()) as any;
     expect(manifest.display).toBe("standalone");
   });

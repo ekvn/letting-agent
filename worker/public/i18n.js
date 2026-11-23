@@ -333,6 +333,7 @@ const EN = {
   "Ikke opfyldt": "Not met",
   "Ukendt": "Unknown",
   "Liste": "List",
+  "klik for at vælge": "click to choose", "klik for at fravælge": "click to remove",
   "i alt pr. md.": "total per month", "+ aconto pr. md.": "+ utilities per month", "ukendt": "unknown",
   "/ md.": "/ month",
   "Kort": "Map",

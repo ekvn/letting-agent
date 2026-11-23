@@ -382,7 +382,7 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
  */
 /** Needed by the login page, the public demo and "add to home screen" (fetched without the cookie). */
 const PUBLIC_ASSETS = new Set(["/favicon.svg", "/style.css", "/app.js", "/i18n.js", "/buy-me-a-coffee.png",
-  "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"]);
+  "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/geo/dk-areas.json"]);
 
 export async function handleDashboard(request: Request, env: Env, now = new Date()): Promise<Response | null> {
   if (env.DASHBOARD_ENABLED === "false" || !env.DASHBOARD_PASSWORD || !env.ASSETS) return null;
@@ -400,7 +400,7 @@ export async function handleDashboard(request: Request, env: Env, now = new Date
   }
   if (PUBLIC_ASSETS.has(url.pathname)) {
     // public: needed by the login page and the public demo. no-store so a deploy shows at once.
-    return withPageHeaders(await env.ASSETS.fetch(request));
+    return withPageHeaders(await env.ASSETS.fetch(request), url.pathname);
   }
   // Public, read-only demo: synthetic data from the demo database, no login.
   if (url.pathname === "/demo" || url.pathname === "/demo/") {
@@ -430,9 +430,10 @@ export async function handleDashboard(request: Request, env: Env, now = new Date
   return withPageHeaders(await env.ASSETS.fetch(request));
 }
 
-function withPageHeaders(res: Response): Response {
+function withPageHeaders(res: Response, path = ""): Response {
   const headers = new Headers(res.headers);
-  headers.set("Cache-Control", "no-store");
+  // The map's boundary file is large and only changes with a deploy; everything else is fetched fresh.
+  headers.set("Cache-Control", path.startsWith("/geo/") ? "public, max-age=86400" : "no-store");
   headers.set("X-Frame-Options", "DENY");
   headers.set("Referrer-Policy", "no-referrer");
   return new Response(res.body, { status: res.status, headers });

@@ -840,20 +840,88 @@ function loadActive(force = false) {
     .catch((e) => { activeCache.loading = null; throw e; }));
 }
 
+// Danish postcode and municipality areas (public/geo/dk-areas.json, built by tools/build_dk_areas.py).
+// Neighbouring areas share the exact same border points, so chosen areas can be merged.
+let dkAreasLoading = null;
+function loadDkAreas() {
+  return (dkAreasLoading ??= fetch("/geo/dk-areas.json").then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }).then((d) => {
+    const ll = (polys) => polys.map((rings) => rings.map((ring) => ring.map(([x, y]) => [y, x])));
+    const bbox = (polys) => polys.flat(2).reduce((b, [lat, lon]) => [Math.min(b[0], lat), Math.min(b[1], lon), Math.max(b[2], lat), Math.max(b[3], lon)], [90, 180, -90, -180]);
+    const postcodes = d.postcodes.map(([code, name, polys]) => {
+      const [lo, hi] = code.split("-").map(Number);
+      const p = ll(polys);
+      return { code, name, lo, hi: hi ?? lo, polys: p, box: bbox(p) };
+    });
+    return { postcodes, municipalities: d.municipalities.map(([name, polys]) => ({ name, polys: ll(polys) })), source: d.source };
+  }).catch((e) => { dkAreasLoading = null; throw e; }));
+}
+
+const range = (pattern) => { const [a, b] = String(pattern).split("-").map(Number); return [a, b ?? a]; };
+/** The postcode areas a pattern ("2100", "1800-2000") covers. */
+function areasFor(dk, pattern) {
+  const [a, b] = range(pattern);
+  return Number.isFinite(a) ? dk.postcodes.filter((p) => p.lo <= b && p.hi >= a) : [];
+}
+function inRing([lat, lon], ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [yi, xi] = ring[i], [yj, xj] = ring[j];
+    if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function areaAt(dk, pt) {
+  return dk.postcodes.find((p) => pt[0] >= p.box[0] && pt[0] <= p.box[2] && pt[1] >= p.box[1] && pt[1] <= p.box[3]
+    && p.polys.some((rings) => inRing(pt, rings[0]) && !rings.slice(1).some((hole) => inRing(pt, hole))));
+}
+/** The outline of several areas as one: border pieces they share are left out. */
+function areaOutline(areas) {
+  const seen = new Map();
+  for (const a of areas) for (const rings of a.polys) for (const ring of rings) {
+    for (let i = 1; i < ring.length; i++) {
+      const p = ring[i - 1], q = ring[i];
+      const key = p[0] < q[0] || (p[0] === q[0] && p[1] <= q[1]) ? `${p}|${q}` : `${q}|${p}`;
+      seen.set(key, seen.has(key) ? null : [p, q]);
+    }
+  }
+  return [...seen.values()].filter(Boolean);
+}
+/** The name for a chosen pattern: a Copenhagen neighbourhood, else the postcode's own name. */
+function areaName(dk, pattern) {
+  const known = DK_AREAS.find((a) => a[1] === pattern);
+  if (known) return known[0];
+  const hit = areasFor(dk, pattern);
+  return hit.length === 1 ? hit[0].name : pattern;
+}
+
+const dark = () => document.documentElement.dataset.theme === "dark" || (document.documentElement.dataset.theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
 const maps = {};
 const zipCentres = {};
-/** Shows a map in `id`: the open listings on the followed websites, and (with an input) the chosen areas, which a click on the map toggles. */
+/** Shows a map in `id`: the open listings on the followed websites, and the chosen areas. With an input, a tap on the map chooses or removes an area. */
 async function showMap(id, input = null) {
   const box = $(id);
   if (!box || box.offsetParent === null) return;
   let m = maps[id];
   if (!m) {
     try { await loadLeaflet(); } catch (e) { box.replaceChildren(el("div", { class: "chart-empty" }, "Kortet kunne ikke hentes. Tjek din forbindelse, og prøv igen.")); return; }
-    const map = L.map(box, { scrollWheelZoom: false, tap: true }).setView([55.68, 12.565], 12);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin",
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(map);
-    m = maps[id] = { map, areas: L.layerGroup().addTo(map), dots: L.layerGroup().addTo(map), fitted: false, input: null, tries: 0 };
+    const map = L.map(box, { scrollWheelZoom: false, tap: true, zoomControl: true }).setView([55.68, 12.565], 12);
+    // OpenStreetMap tiles, toned down to grey in CSS (.leaflet-tile-pane), so the areas and listings stand out.
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin",
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · Grænser: DAGI/SDFI',
+    }).addTo(map);
+    map.createPane("areas").style.zIndex = 380;
+    map.createPane("borders").style.zIndex = 390;
+    m = maps[id] = { map, context: L.layerGroup().addTo(map), areas: L.layerGroup().addTo(map), hover: L.layerGroup().addTo(map),
+      dots: L.layerGroup().addTo(map), fitted: false, input: null, tries: 0 };
     map.on("click", (e) => { if (m.input && !READONLY) pickArea(m, e.latlng); });
+    map.on("mousemove", (e) => hoverArea(m, e.latlng));
+    map.on("mouseout", () => m.hover.clearLayers());
+    loadDkAreas().then((dk) => {
+      // Municipality borders as faint context lines.
+      L.polyline(dk.municipalities.flatMap((x) => x.polys.flatMap((rings) => rings)), { pane: "borders", color: css("--muted"), weight: 1, opacity: 0.35, interactive: false }).addTo(m.context);
+      drawAreas(m);
+    }).catch(() => { /* no boundaries: circles are drawn instead */ });
   }
   if (input && m.input !== input) {
     m.input = input;
@@ -864,35 +932,85 @@ async function showMap(id, input = null) {
   await drawActive(m, id);
 }
 
+/** The chosen areas: the profile's postcodes, or the form's while it is edited. */
+const chosenZips = (m) => list(m.input ? m.input.value : (currentProfile().search?.zip_codes || []).join(","));
+
 async function drawAreas(m) {
-  m.areas.clearLayers();
-  if (!m.input) return;
-  const zips = list(m.input.value);
-  const missing = zips.filter((z) => !DK_AREAS.some((a) => a[1] === z) && !(z.split("-")[0] in zipCentres));
-  if (missing.length) {
-    try { Object.assign(zipCentres, await api(`/geo/zip?codes=${encodeURIComponent(missing.map((z) => z.split("-")[0]).join(","))}&country=${currentProfile().country || "dk"}`)); } catch { /* areas without a place are just not drawn */ }
-  }
+  const zips = chosenZips(m);
   const accent = css("--accent");
+  let dk = null;
+  try { dk = await loadDkAreas(); } catch { /* fall back to circles below */ }
+  m.areas.clearLayers();
+  const country = currentProfile().country || "dk";
   for (const z of zips) {
+    const areas = dk && country === "dk" ? areasFor(dk, z) : [];
+    if (areas.length) {
+      // One filled shape and one outline per chosen area: the postcodes inside it merge, and a
+      // border shows where it meets another area.
+      L.polygon(areas.flatMap((a) => a.polys), { pane: "areas", stroke: false, fillColor: accent, fillOpacity: 0.16, interactive: false }).addTo(m.areas);
+      L.polyline(areaOutline(areas), { pane: "borders", color: accent, weight: 2.5, opacity: 0.9, lineCap: "round", interactive: false }).addTo(m.areas);
+      const biggest = areas.flatMap((a) => a.polys).sort((p, q) => q[0].length - p[0].length)[0];
+      L.tooltip({ permanent: true, direction: "center", className: "area-label", interactive: false })
+        .setLatLng(L.polygon(biggest).getBounds().getCenter()).setContent(areaName(dk, z)).addTo(m.areas);
+      continue;
+    }
+    // Outside Denmark (or without the boundary file): a circle at the postcode's centre.
     const known = DK_AREAS.find((a) => a[1] === z);
-    const centre = known ? known[2] : zipCentres[z.split("-")[0]] && [zipCentres[z.split("-")[0]].lat, zipCentres[z.split("-")[0]].lon];
-    if (!centre) continue;
-    L.circle(centre, { radius: known ? known[3] : 900, color: accent, weight: 2, fillColor: accent, fillOpacity: 0.12 })
-      .bindTooltip(known ? `${known[0]} (${z})` : z, { direction: "top" }).addTo(m.areas);
+    if (!known && !(z.split("-")[0] in zipCentres)) {
+      try { Object.assign(zipCentres, await api(`/geo/zip?codes=${encodeURIComponent(z.split("-")[0])}&country=${country}`)); } catch { continue; }
+    }
+    const c = known ? known[2] : zipCentres[z.split("-")[0]] && [zipCentres[z.split("-")[0]].lat, zipCentres[z.split("-")[0]].lon];
+    if (c) L.circle(c, { radius: known ? known[3] : 900, color: accent, weight: 2, fillColor: accent, fillOpacity: 0.12 }).bindTooltip(known ? known[0] : z).addTo(m.areas);
   }
 }
 
+/** The area a tap or click hits: a Copenhagen neighbourhood as a whole, else the postcode area. */
+function patternAt(dk, latlng) {
+  const hit = areaAt(dk, [latlng.lat, latlng.lng]);
+  if (!hit) return null;
+  const nb = DK_AREAS.find(([, z]) => { const [a, b] = range(z); return hit.lo >= a && hit.hi <= b; });
+  return nb ? { code: nb[1], name: nb[0] } : { code: hit.code, name: hit.name };
+}
+
+let hoverTimer = 0;
+function hoverArea(m, latlng) {
+  if (!m.input || READONLY || matchMedia("(pointer: coarse)").matches) return;
+  if (Date.now() - hoverTimer < 60) return;
+  hoverTimer = Date.now();
+  loadDkAreas().then((dk) => {
+    const p = patternAt(dk, latlng);
+    if (m.hoverCode === p?.code) return;
+    m.hoverCode = p?.code;
+    m.hover.clearLayers();
+    if (!p) return;
+    const chosen = chosenZips(m).includes(p.code);
+    L.polyline(areaOutline(areasFor(dk, p.code)), { pane: "borders", color: css("--text"), weight: 1.5, opacity: 0.6, dashArray: "4 4", interactive: false }).addTo(m.hover);
+    L.tooltip({ direction: "top", offset: [0, -8], className: "area-hint" }).setLatLng(latlng)
+      .setContent(`${p.name} · ${tr(chosen ? "klik for at fravælge" : "klik for at vælge")}`).addTo(m.hover);
+  }).catch(() => {});
+}
+
 async function pickArea(m, latlng) {
-  let r;
-  try { r = await api(`/geo/reverse?lat=${latlng.lat.toFixed(5)}&lon=${latlng.lng.toFixed(5)}`); } catch (e) { toast(`Kunne ikke finde postnummeret: ${e.message}`); return; }
-  if (!r.zip) { toast("Der er intet postnummer her"); return; }
-  const area = DK_AREAS.find(([, z]) => zipMatches(r.zip, [z]));
-  const code = area ? area[1] : r.zip;
+  let code, name;
+  try {
+    const dk = await loadDkAreas();
+    const p = (currentProfile().country || "dk") === "dk" ? patternAt(dk, latlng) : null;
+    if (p) ({ code, name } = p);
+  } catch { /* use the reverse look-up below */ }
+  if (!code) {
+    let r;
+    try { r = await api(`/geo/reverse?lat=${latlng.lat.toFixed(5)}&lon=${latlng.lng.toFixed(5)}`); } catch (e) { toast(`Kunne ikke finde postnummeret: ${e.message}`); return; }
+    if (!r.zip) { toast("Der er intet postnummer her"); return; }
+    const area = DK_AREAS.find(([, z]) => zipMatches(r.zip, [z]));
+    code = area ? area[1] : r.zip;
+    name = area ? area[0] : r.area || r.zip;
+  }
   const now = list(m.input.value);
   const on = !now.includes(code);
   m.input.value = (on ? [...now, code] : now.filter((z) => z !== code)).join(", ");
   m.input.dispatchEvent(new Event("input", { bubbles: true }));
-  toast(`${area ? area[0] : r.area || r.zip} (${code}) ${tr(on ? "er valgt" : "er fravalgt")}. ${tr("Husk at gemme.")}`);
+  m.hoverCode = null;
+  toast(`${name} (${code}) ${tr(on ? "er valgt" : "er fravalgt")}. ${tr("Husk at gemme.")}`);
 }
 
 function popupFor(l) {
@@ -919,7 +1037,7 @@ async function drawActive(m, id) {
   for (const l of placed) {
     const match = hardMatch(sx, l);
     if (match) matching++;
-    L.circleMarker([l.lat, l.lon], { radius: match ? 8 : 6, color: match ? ok : off, weight: 2, fillColor: match ? ok : off, fillOpacity: match ? 0.85 : 0.45 })
+    L.circleMarker([l.lat, l.lon], { radius: match ? 7 : 5, color: dark() ? "#0f1218" : "#ffffff", weight: 1.5, fillColor: match ? ok : off, fillOpacity: match ? 0.95 : 0.7 })
       .bindPopup(popupFor(l)).addTo(m.dots);
   }
   if (!m.fitted && placed.length) {
@@ -1840,7 +1958,9 @@ function openSourceEditor(index, original, suggestion) {
       regex.disabled = !k || k === "json";
     };
     kind.addEventListener("change", sync); sync();
-    return { name, kind, selector, attr, path, regex, row: el("tr", {}, el("td", {}, FIELD_LABELS[name]), el("td", {}, kind), el("td", {}, selector), el("td", {}, attr), el("td", {}, path), el("td", {}, regex)) };
+    return { name, kind, selector, attr, path, regex, row: el("tr", {}, el("td", { class: "cell-title" }, FIELD_LABELS[name]), el("td", { "data-label": tr("Læses fra") }, kind),
+      el("td", { "data-label": tr("Selector") }, selector), el("td", { "data-label": tr("Attribut") }, attr), el("td", { "data-label": tr("JSON-sti") }, path),
+      el("td", { "data-label": tr("Regex (1 gruppe)") }, regex)) };
   });
 
   // 3. listing page
@@ -1870,7 +1990,8 @@ function openSourceEditor(index, original, suggestion) {
     const nameIn = inp(name, { placeholder: "formularens feltnavn" });
     const sync = () => (fixed.disabled = source.value !== "custom");
     source.addEventListener("change", sync); sync();
-    const tr = el("tr", {}, el("td", {}, nameIn), el("td", {}, source), el("td", {}, fixed), el("td", {}, el("button", { class: "btn", type: "button", onclick: () => tr.remove() }, "Fjern")));
+    const tr = el("tr", {}, el("td", { "data-label": window.tr("Formularfelt"), class: "cell-wide" }, nameIn), el("td", { "data-label": window.tr("Udfyldes med") }, source),
+      el("td", { "data-label": window.tr("Fast værdi") }, fixed), el("td", { class: "cell-end" }, el("button", { class: "btn", type: "button", onclick: () => tr.remove() }, "Fjern")));
     tr._read = () => (nameIn.value.trim() ? [nameIn.value.trim(), source.value === "custom" ? fixed.value : `{${source.value}}`] : null);
     mapBody.append(tr);
   };
@@ -1994,12 +2115,12 @@ function openSourceEditor(index, original, suggestion) {
     section("2. Annoncer på listen", el("form", { class: "settings", onsubmit: (e) => e.preventDefault() },
       field("Siden er", f.type), field("Et kort pr. bolig (CSS-selector)", f.item), field("Ledig når status er", f.openStatus),
       field("JSON: sti til listen", f.itemsPath), field("JSON: format", f.format), field("JSON: link-skabelon", f.urlTemplate)),
-      el("div", { class: "table-wrap", style: "margin-top:8px" }, el("table", {}, el("tr", {}, ...["Felt", "Læses fra", "Selector", "Attribut", "JSON-sti", "Regex (1 gruppe)"].map((h) => el("th", {}, h))), ...fieldRows.map((r) => r.row)))),
+      el("div", { class: "table-wrap", style: "margin-top:8px" }, el("table", { class: "stack-table" }, el("tr", {}, ...["Felt", "Læses fra", "Selector", "Attribut", "JSON-sti", "Regex (1 gruppe)"].map((h) => el("th", {}, h))), ...fieldRows.map((r) => r.row)))),
     section("3. Annoncesiden", el("form", { class: "settings", onsubmit: (e) => e.preventDefault() }, field("Læses som", detType), field("Kun inden for (selector)", container), field("Fjern før læsning", remove)),
       el("div", { class: "table-wrap" }, el("table", {}, ...detRows.map((r) => r.row)))),
     section("4. Ansøgning", el("form", { class: "settings", onsubmit: (e) => e.preventDefault() },
       field("Når en bolig matcher", mode), field("Formulartype", flow), field("Formularen (CSS-selector)", formSel), field("Maks. tegn i teksten", maxLen), field("Begrundelse (kun push)", reason, "full")),
-      el("div", { class: "table-wrap" }, el("table", {}, el("tr", {}, ...["Formularfelt", "Udfyldes med", "Fast værdi", ""].map((h) => el("th", {}, h))), mapBody)),
+      el("div", { class: "table-wrap" }, el("table", { class: "stack-table" }, el("tr", {}, ...["Formularfelt", "Udfyldes med", "Fast værdi", ""].map((h) => el("th", {}, h))), mapBody)),
       el("div", { class: "actions", style: "margin-top:6px" }, el("button", { class: "btn", type: "button", onclick: () => addMapRow() }, "Tilføj felt")),
       el("p", { class: "muted" }, "“Udfyld og send formularen” kræver formularens CSS-selector og mindst ét felt. Rigtig afsendelse kræver derudover “Send for alvor” i tabellen ovenfor. Har siden captcha (fx reCAPTCHA), stopper agenten altid før afsendelse og sender en push i stedet; vælg så “Kun push”.")),
     el("div", { style: "margin-top:12px" }, advanced),

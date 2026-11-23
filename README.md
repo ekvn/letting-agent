@@ -95,6 +95,7 @@ Everything runs on free tiers. The only possible paid part is the LLM, and Gemin
 | Gemini API | scoring | free tier; Claude is supported via `LLM_PROVIDER=claude` |
 | ntfy.sh | push notifications | free, no account needed |
 | OpenStreetMap | the dashboard's map (tiles) and placing addresses (Nominatim) | free within their usage policies; light use only |
+| DAGI (Danish boundaries) | postcode and municipality borders on the map, bundled in `worker/public/geo/` | free data from the Danish Agency for Data Supply and Infrastructure |
 
 ## Setup
 
