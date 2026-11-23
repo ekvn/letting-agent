@@ -3,7 +3,8 @@ import { DEMO_SUGGEST_DELAY_MS, demoSuggestion, demoTest, isDemoUrl } from "./de
 import { dispatchWorkflow } from "./github";
 import { push } from "./notify";
 import { startSendNow } from "./sendnow";
-import { activeListings, Budget, fillPrices, place, postcodePlace, reverse, withAgentFacts, type MapListing } from "./geo";
+import { activeListings, Budget, fillPrices, place, postcodePlace, readListingPage, reverse, sameSite, withAgentFacts, type MapListing } from "./geo";
+import type { DetailConfig } from "./detail";
 import { envFor, modeFrom, type Mode } from "./mode";
 import { ensureTestProfile, runChecks, startTestRun, testRunStatus } from "./sandbox";
 import { testSource } from "./sourcetest";
@@ -252,13 +253,14 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
     // Open listings on the followed websites, placed on the map. Demo and test use their own listings.
     const profile = (await getSetting<{ country?: string }>(env, "profile"))?.value;
     const country = /^[a-z]{2}$/.test(profile?.country ?? "") ? profile!.country! : "dk";
-    let listings: MapListing[], errors: string[] = [], pricePending = 0;
+    let listings: MapListing[], errors: string[] = [], priceQueue: { source: string; id: string; url: string }[] = [];
     if (mode === "live") {
       const sources = await loadSources(env);
       ({ listings, errors } = await activeListings(env, sources, fetch, typeof caches !== "undefined" ? caches.default : undefined));
       await withAgentFacts(env, listings);
-      // Listing pages for prices the list page leaves out: two per request, read once each.
-      pricePending = await fillPrices(env, listings, sources, new Budget(2));
+      // Prices already read from listing pages. The rest are read one per request by /price,
+      // which the browser calls afterwards: reading pages here as well is too much for one request.
+      priceQueue = (await fillPrices(env, listings, sources, new Budget(0))).slice(0, 60).map((l) => ({ source: l.source, id: l.id, url: l.url }));
     } else {
       const rows = await env.DB.prepare(
         `SELECT source, id, url, title, address, zip, city, rent, total_rent, m2, rooms, image, outcome, reason FROM listings
@@ -268,7 +270,21 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
     }
     // Demo and test addresses are made up: only their postcodes are looked up.
     const pending = await place(env, listings, country, new Budget(mode === "live" ? 6 : 3), fetch, mode === "live");
-    return json({ listings, pending, price_pending: pricePending, errors, country });
+    return json({ listings, pending, price_queue: priceQueue, errors, country });
+  }
+
+  if (path === "/price" && request.method === "GET") {
+    // One listing page, for the map's price. Only on the followed website's own site.
+    if (mode !== "live") return json({ error: "kun i Live-tilstand" }, 403);
+    const source = url.searchParams.get("source") ?? "", id = url.searchParams.get("id") ?? "", listingUrl = url.searchParams.get("url") ?? "";
+    const src = (await loadSources(env)).find((s) => s.name === source && s.enabled);
+    const cfg = src?.detail as DetailConfig | undefined;
+    if (!src || !id || !cfg || !["text_regex", "embedded_json"].includes(cfg.type ?? "")) return json({ error: "ukendt hjemmeside" }, 400);
+    if (!sameSite(listingUrl, src)) return json({ error: "adressen er ikke på hjemmesidens eget domæne" }, 400);
+    const known = await env.DB.prepare("SELECT rent, utilities, ok FROM page_facts WHERE source = ?1 AND id = ?2").bind(source, id)
+      .first<{ rent: number | null; utilities: number | null; ok: number }>();
+    if (known?.ok) return json({ rent: known.rent, utilities: known.utilities, ok: true });
+    return json(await readListingPage(env, source, id, listingUrl, cfg));
   }
 
   if (path === "/geo/reverse" && request.method === "GET") {

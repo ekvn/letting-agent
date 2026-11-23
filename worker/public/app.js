@@ -1072,6 +1072,29 @@ function popupFor(l, match) {
     el("a", { href: l.url, target: "_blank", rel: "noopener" }, "Åbn annoncen"));
 }
 
+/**
+ * Prices that only the listing pages show: the Worker reads one page per request (/price), and
+ * the browser asks for them one by one, a little over a second apart, while a map is on screen.
+ */
+let priceFill = null;
+async function fillQueue(d) {
+  while (d.price_queue?.length) {
+    if (!Object.keys(maps).some((id) => $(id)?.offsetParent !== null)) return; // no map on screen: stop
+    const item = d.price_queue[0];
+    try {
+      const r = await api(`/price?source=${encodeURIComponent(item.source)}&id=${encodeURIComponent(item.id)}&url=${encodeURIComponent(item.url)}`);
+      const l = d.listings.find((x) => x.source === item.source && x.id === item.id);
+      if (l && r.ok) {
+        l.rent ??= r.rent;
+        if (l.rent != null && r.utilities != null) l.total_rent = l.rent + r.utilities;
+      }
+    } catch { /* leave it; it is tried again next time the map is opened */ }
+    d.price_queue.shift();
+    for (const [id, m] of Object.entries(maps)) if ($(id)?.offsetParent !== null) drawActive(m, id);
+    await new Promise((res) => setTimeout(res, 1200));
+  }
+}
+
 async function drawActive(m, id) {
   const legend = $(`${id}-legend`);
   if (legend) legend.textContent = tr("Henter boligerne på dine hjemmesider…");
@@ -1107,10 +1130,11 @@ async function drawActive(m, id) {
       el("span", {}, el("span", { class: "dot", "aria-hidden": "true" }), ` ${tr(`${count.no} passer ikke`)}`),
       el("span", { class: "muted" }, tr(`${d.listings.length} ledige boliger på dine hjemmesider`)),
       d.pending ? el("span", { class: "muted" }, tr(`Finder placering for ${d.pending} mere…`)) : null,
-      d.price_pending ? el("span", { class: "muted" }, tr(`Henter priser for ${d.price_pending} mere fra annoncesiderne…`)) : null,
+      d.price_queue?.length ? el("span", { class: "muted" }, tr(`Henter priser for ${d.price_queue.length} mere fra annoncesiderne…`)) : null,
       ...(d.errors || []).map((x) => el("span", { class: "errors", translate: "no" }, x))].filter(Boolean));
   }
-  if ((d.pending || d.price_pending) && m.tries < 15) {
+  if (d.price_queue?.length && !priceFill) priceFill = fillQueue(d).finally(() => { priceFill = null; });
+  if (d.pending && m.tries < 10) {
     m.tries++;
     setTimeout(() => { if ($(id).offsetParent !== null) drawActive(m, id); }, 10_000);
   } else m.tries = 0;

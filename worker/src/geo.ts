@@ -187,10 +187,10 @@ const RETRY_FAILED_DAYS = 7;
  * in D1 (`page_facts`). Only a few pages per request, one second apart, so the landlord's site
  * sees no more than a person clicking through. Returns how many are still waiting.
  */
-export async function fillPrices(env: Env, listings: MapListing[], sources: SourceConfig[], budget: Budget, fetcher: typeof fetch = fetch): Promise<number> {
+export async function fillPrices(env: Env, listings: MapListing[], sources: SourceConfig[], budget: Budget, fetcher: typeof fetch = fetch): Promise<MapListing[]> {
   const detailOf = new Map(sources.map((s) => [s.name, s.detail as DetailConfig | undefined]));
   const wanted = listings.filter((l) => l.total_rent == null && ["text_regex", "embedded_json"].includes(detailOf.get(l.source)?.type ?? ""));
-  if (!wanted.length) return 0;
+  if (!wanted.length) return [];
   // Unknown rent first: those are the ones the map cannot judge at all.
   wanted.sort((a, b) => Number(a.rent != null) - Number(b.rent != null));
   const apply = (l: MapListing, rent: number | null, utilities: number | null) => {
@@ -209,29 +209,45 @@ export async function fillPrices(env: Env, listings: MapListing[], sources: Sour
       for (const r of rows.results) stored.set(`${source}:${r.id}`, r);
     }
   }
-  let pending = 0;
+  const pending: MapListing[] = [];
   for (const l of wanted) {
     const row = stored.get(`${l.source}:${l.id}`);
     const stale = row && !row.ok && Date.now() - Date.parse(row.at) > RETRY_FAILED_DAYS * 86_400_000;
     if (row && !stale) { apply(l, row.rent, row.utilities); continue; }
-    if (!(await budget.take())) { pending++; continue; }
-    const cfg = detailOf.get(l.source)!;
-    const url = (cfg.url ?? "{url}").replace("{url}", l.url).replace("{id}", encodeURIComponent(l.id));
-    let rent: number | null = null, utilities: number | null = null, ok = 0;
-    try {
-      const res = await fetcher(url, { headers: { "User-Agent": env.USER_AGENT ?? DEFAULT_USER_AGENT, Accept: "text/html,*/*" } });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      ({ rent, utilities } = await readPrices(await res.text(), cfg));
-      ok = 1;
-    } catch (err) {
-      console.error(`reading the listing page failed (${l.source}:${l.id}): ${err}`);
-    }
-    await env.DB.prepare(
-      `INSERT INTO page_facts (source, id, rent, utilities, ok, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-       ON CONFLICT (source, id) DO UPDATE SET rent = excluded.rent, utilities = excluded.utilities, ok = excluded.ok, at = excluded.at`,
-    ).bind(l.source, l.id, rent, utilities, ok, new Date().toISOString()).run();
-    apply(l, rent, utilities);
+    if (!(await budget.take())) { pending.push(l); continue; }
+    const facts = await readListingPage(env, l.source, l.id, l.url, detailOf.get(l.source)!, fetcher);
+    apply(l, facts.rent, facts.utilities);
   }
   return pending;
+}
+
+/** Reads one listing page and stores its rent and utilities (page_facts). Never throws: a failed read is stored as such. */
+export async function readListingPage(env: Env, source: string, id: string, listingUrl: string, cfg: DetailConfig, fetcher: typeof fetch = fetch) {
+  const url = (cfg.url ?? "{url}").replace("{url}", listingUrl).replace("{id}", encodeURIComponent(id));
+  let rent: number | null = null, utilities: number | null = null, ok = 0;
+  try {
+    const res = await fetcher(url, { headers: { "User-Agent": env.USER_AGENT ?? DEFAULT_USER_AGENT, Accept: "text/html,*/*" } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    ({ rent, utilities } = await readPrices(await res.text(), cfg));
+    ok = 1;
+  } catch (err) {
+    console.error(`reading the listing page failed (${source}:${id}): ${err}`);
+  }
+  await env.DB.prepare(
+    `INSERT INTO page_facts (source, id, rent, utilities, ok, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+     ON CONFLICT (source, id) DO UPDATE SET rent = excluded.rent, utilities = excluded.utilities, ok = excluded.ok, at = excluded.at`,
+  ).bind(source, id, rent, utilities, ok, new Date().toISOString()).run();
+  return { rent, utilities, ok: !!ok };
+}
+
+/** True when `url` is on the same site as the source's list page, so the price route cannot be used to fetch anything else. */
+export function sameSite(url: string, source: SourceConfig): boolean {
+  try {
+    const host = (u: string) => new URL(u).hostname.replace(/^www\./, "");
+    const u = new URL(url);
+    return (u.protocol === "https:" || u.protocol === "http:") && host(url) === host(source.discover.url);
+  } catch {
+    return false;
+  }
 }
 
