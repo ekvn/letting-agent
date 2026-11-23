@@ -21,7 +21,7 @@ import {
 } from "./settings";
 import { CATALOG, CRONS, SOURCES } from "./sources.generated";
 import { DEFAULT_CRON } from "./adapters";
-import type { SourceState } from "./state";
+import { isOpenNow, type SourceState } from "./state";
 import type { Env, SourceConfig } from "./types";
 
 
@@ -111,7 +111,7 @@ export async function overview(env: Env, mode: Mode = "live") {
         mode: (s.submit as { mode?: string } | undefined)?.mode ?? "manual",
         live: live.has(s.name),
         known: entries.length,
-        open: entries.filter((e) => e[0] === 1).length,
+        open: entries.filter(isOpenNow).length,
         failures,
       };
     }),
