@@ -50,7 +50,7 @@ A new installation follows **no sites** until you choose them:
 Sources saved in the dashboard live in D1. Changing a file in `config/catalog/` does not change a source you already added; edit it in the dashboard (or add it again).
 
 ## Safety nets in the Worker
-- **Kill switch:** `npx wrangler kv key put --binding STATE --remote ENABLED false` (turn it back on with `true` or by deleting the key), the toggle in the dashboard, or disable the workflow on GitHub.
+- **Kill switch:** `npx wrangler kv key put --binding STATE --remote ENABLED false` (turn it back on with `true` or by deleting the key), the *Active* switch at the top of the dashboard, or disable the workflow on GitHub.
 - **Many new at once** (over `MAX_TRIGGERS_PER_RUN`, default 5): nothing is passed on, they are marked as seen, and a push is sent. It usually means the page or its ids changed.
 - **Failures:** 5 failed runs in a row on a source give a push (then one per hour). An empty list counts as a failure, so a changed page does not make every listing look new.
 - **A failed dispatch** is retried the next minute.
@@ -87,11 +87,11 @@ Then open the Worker's address (`https://bolig-agent.<account>.workers.dev`) and
 
 - **Overview:** key figures, sources with the number of open listings, charts (per week, score, time from detection, per source) and the latest events.
 - **Listings:** every assessed listing; record the landlord's answer (applied manually, viewing, offer, rejected, declined).
-- **Criteria → LLM assessment:** soft wishes as a list with a weight (must / important / nice / avoid) and clickable suggestions; which listing facts the LLM may see (description, address/floor, price per m², year built …, never your personal details); the score to apply from (`min_score`); a preview of exactly what the LLM gets. An old free-text wish is split into items the first time it is opened and is used by the agent until you save.
+- **Criteria → AI assessment:** soft wishes as a list with a weight (must / important / nice / avoid) and clickable suggestions; which listing facts the LLM may see (description, address/floor, price per m², year built …, never your personal details); the score to apply from (`min_score`); a preview of exactly what the LLM gets. An old free-text wish is split into items the first time it is opened and is used by the agent until you save.
 - **Notifications:** rules for a "New listing" push the moment the Worker finds a listing (websites, postcodes or area names, rent, rooms, m²; an empty rule = every new listing), stored as `notify.rules` in the profile, with a table of which recent listings would have matched. The same tab has the agent's optional pushes (filtered listings, "low score" from `notify_min_score`) and "Send test message", which pushes to `NTFY_TOPIC` in live mode only.
-- **Text:** several application texts, each in its own tab. The first is the default; the others have a rule (websites, postcodes, rooms) stored as `message_rules` in the profile. Character counter against the landlords' limits, preview, and a table of which text the latest listings would get.
+- **Application text:** several application texts, each in its own tab. The first is the default; the others have a rule (websites, postcodes, rooms) stored as `message_rules` in the profile. Character counter against the landlords' limits, preview, and a table of which text the latest listings would get.
 - **Language:** DA/EN in the header and on the login page (the default follows the browser).
-- **Criteria / Applicant / Text** are stored in D1 with a version number. The agent uses them from the next run (`PROFILE_YAML`/`MESSAGE_MD` are only a fallback).
+- **Criteria / Applicant / Application text** are stored in D1 with a version number. The agent uses them from the next run (`PROFILE_YAML`/`MESSAGE_MD` are only a fallback).
 - **Websites:** choose sites from the suggestions for your country, turn sites on/off, allow real submissions per site. **Add website:** paste the address of the page with available homes and press "Build automatically" (runs the `suggest` workflow on GitHub, about 1–2 min). The proposal opens in fields with a test result; adjust and press "Approve and save". "Fill in yourself" gives the same fields empty. "Test" fetches the page once and shows what the adapter finds.
 - **Change log:** every version, with restore.
 - Without `DASHBOARD_PASSWORD` the dashboard routes answer 404 and everything runs with ntfy only.
@@ -109,7 +109,7 @@ The Worker starts the workflow with `dry_run=false`, so the profile decides whet
 3. The source has `submit.mode: http` with a complete setup (e.g. the form's CSS selector and at least one field). Manual and LLM sources never send, and an incomplete setup stops with a push. If the page has a captcha, the agent always stops.
 4. Storage answers: the claim in D1 is approved (not applied before, daily limit not reached, kill switch not on).
 
-Emergency brakes: the kill switch at the top of the dashboard, `ENABLED=false` in KV, `FORCE_DRY_RUN=true` as a variable on the Worker, or disable the `apply` workflow on GitHub.
+Emergency brakes: the *Active* switch at the top of the dashboard, `ENABLED=false` in KV, `FORCE_DRY_RUN=true` as a variable on the Worker, or disable the `apply` workflow on GitHub.
 
 ## LLM proposals for unknown forms
 ```bash

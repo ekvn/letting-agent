@@ -25,7 +25,7 @@
       <a class="coffee" href="https://buymeacoffee.com/lejeboligagent" target="_blank" rel="noopener" title="Støt projektet">
         <img src="/buy-me-a-coffee.png" alt="Buy me a coffee" width="107" height="30">
       </a>
-      <label class="switch" title="Kill switch: slår Workeren og al afsendelse fra">
+      <label class="switch" title="Slår hele agenten til og fra: tjek af hjemmesider, ansøgninger og push">
         <input type="checkbox" id="enabled" role="switch"> <span id="enabled-label">Aktiv</span>
       </label>
       <form method="post" action="/logout" id="logout"><button class="link" type="submit">Log ud</button></form>
@@ -34,11 +34,11 @@
   <div class="banner" id="mode-banner" hidden></div>
   <nav role="tablist">
     <button role="tab" data-tab="overview" aria-selected="true">Oversigt</button>
-    <button role="tab" data-tab="listings">Lejligheder</button>
+    <button role="tab" data-tab="listings">Boliger</button>
     <button role="tab" data-tab="criteria">Kriterier</button>
     <button role="tab" data-tab="notify">Notifikationer</button>
     <button role="tab" data-tab="applicant">Ansøger</button>
-    <button role="tab" data-tab="message">Tekst</button>
+    <button role="tab" data-tab="message">Ansøgningstekst</button>
     <button role="tab" data-tab="sources">Hjemmesider</button>
     <button role="tab" data-tab="history">Ændringslog</button>
     <button role="tab" data-tab="checks" hidden>Systemtjek</button>
@@ -48,14 +48,14 @@
       <div class="kpis" id="kpis"></div>
       <p class="kpi-more muted" id="kpi-more"></p>
       <div class="grid two">
-        <div class="card"><h2>Kilder</h2><ul class="source-list" id="source-chips"></ul></div>
+        <div class="card"><h2>Hjemmesider</h2><ul class="source-list" id="source-chips"></ul></div>
         <div class="card"><h2>Kommende fremvisninger</h2><div id="viewings"></div></div>
       </div>
       <div class="grid charts">
         <div class="card"><h2>Pr. uge</h2><div class="chart-box"><canvas id="chart-weekly"></canvas></div></div>
         <div class="card"><h2>Score-fordeling</h2><div class="chart-box"><canvas id="chart-scores"></canvas></div></div>
         <div class="card"><h2>Tid fra opdagelse til ansøgning/push</h2><div class="chart-box"><canvas id="chart-timing"></canvas></div><p class="muted small" id="timing-summary"></p></div>
-        <div class="card"><h2>Pr. kilde</h2><div class="chart-box"><canvas id="chart-sources"></canvas></div></div>
+        <div class="card"><h2>Pr. hjemmeside</h2><div class="chart-box"><canvas id="chart-sources"></canvas></div></div>
       </div>
       <div class="card"><h2>Seneste hændelser</h2><div class="table-wrap"><table id="events"></table></div></div>
     </section>
@@ -64,11 +64,11 @@
       <div class="card">
         <div class="actions toolbar">
           <label class="inline">Vis <select id="listing-filter">
-            <option value="interesting">Søgt, ville søge og manuelle match</option>
+            <option value="interesting">Søgt, ville søge og søg selv</option>
             <option value="all">Alle</option>
             <option value="submitted">Søgt</option>
-            <option value="dry_run">Ville søge (dry-run)</option>
-            <option value="match">Manuelle match</option>
+            <option value="dry_run">Ville søge (prøvekørsel)</option>
+            <option value="match">Søg selv</option>
             <option value="skipped">Sprunget over</option>
             <option value="error">Fejl</option>
           </select></label>
@@ -78,8 +78,8 @@
     </section>
 
     <section id="tab-criteria" hidden>
-      <div class="card"><h2>Hårde krav</h2><p class="muted">Tjekkes i kode, før LLM'en spørges. Falder en annonce her, bruges der ingen LLM.</p><div id="criteria"></div></div>
-      <div class="card"><h2>LLM-vurdering</h2><div id="scoring"></div></div>
+      <div class="card"><h2>Faste krav</h2><p class="muted">Tjekkes først. Opfylder en bolig dem ikke, springes den over, og AI'en bliver ikke spurgt.</p><div id="criteria"></div></div>
+      <div class="card"><h2>AI-vurdering</h2><div id="scoring"></div></div>
     </section>
     <section id="tab-notify" hidden>
       <div class="card"><h2>Nye boliger</h2><div id="notify-rules"></div></div>

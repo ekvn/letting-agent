@@ -4,12 +4,12 @@
 // is only ever inserted with textContent (via el()), never as HTML.
 
 const OUTCOME = {
-  submitted: ["Søgt", "ok"], dry_run: ["Ville søge", ""], match: ["Manuelt match", "warn"],
-  filtered: ["Filtreret", "muted"], low_score: ["Lav score", "muted"], stopped: ["Stoppet", "warn"],
+  submitted: ["Søgt", "ok"], dry_run: ["Ville søge", ""], match: ["Søg selv", "warn"],
+  filtered: ["Opfylder ikke krav", "muted"], low_score: ["Lav score", "muted"], stopped: ["Stoppet", "warn"],
   skipped: ["Ikke sendt", "muted"], error: ["Fejl", "bad"], submit_failed: ["Afsendelse fejlede", "bad"],
 };
 const LANDLORD = { "": "–", applied_manually: "Søgt manuelt", viewing: "Fremvisning", offer: "Tilbud", rejected: "Afslag", declined: "Takket nej" };
-const BUCKETS = [["submitted", "Søgt"], ["dry_run", "Ville søge"], ["manual", "Manuelt match"], ["skipped", "Sprunget over"], ["errors", "Fejl"]];
+const BUCKETS = [["submitted", "Søgt"], ["dry_run", "Ville søge"], ["manual", "Søg selv"], ["skipped", "Sprunget over"], ["errors", "Fejl"]];
 const PLACEHOLDERS = ["adresse", "udlejer", "område", "indflytning"];
 const MONTHS = ["januar", "februar", "marts", "april", "maj", "juni", "juli", "august", "september", "oktober", "november", "december"];
 
@@ -132,7 +132,7 @@ async function setMode(mode) {
 document.querySelectorAll("#modes [data-mode]").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
 
 async function resetDemo() {
-  if (!confirm("Lav nye demodata? Demodatabasen tømmes og fyldes igen af den rigtige agent med opdigtede annoncer (tager 1–3 minutter i GitHub Actions). Dine rigtige data røres ikke.")) return;
+  if (!confirm("Lav nye demodata? Demodatabasen tømmes og fyldes igen af den rigtige agent med opdigtede boliger (tager 1–3 minutter i GitHub Actions). Dine rigtige data røres ikke.")) return;
   const res = await api("/demo/reset", { method: "POST", body: {} });
   toast(res.ok ? "Demodata laves nu. Siden opdateres om lidt." : (res.errors || ["Kunne ikke starte"]).join("; "));
   if (res.ok) setTimeout(() => load().catch(() => {}), 90_000);
@@ -144,18 +144,18 @@ function renderKpis(o) {
   const open = o.active.reduce((s, a) => s + (a.enabled ? a.open : 0), 0);
   const primary = [
     [(t.submitted || 0) + (t.status_applied_manually || 0), "Søgt", `${t.submitted || 0} automatisk · ${t.status_applied_manually || 0} manuelt`],
-    [t.dry_run || 0, "Ville søge", "dry-run"],
-    [t.manual || 0, "Manuelle match", "kun push"],
+    [t.dry_run || 0, "Ville søge", "prøvekørsel"],
+    [t.manual || 0, "Søg selv", "kun push"],
     [t.status_viewing || 0, "Fremvisninger", null],
     [t.status_rejected || 0, "Afslag", null],
-    [open, "Ledige nu", "på aktive kilder"],
+    [open, "Ledige nu", "på aktive hjemmesider"],
   ];
   $("kpis").replaceChildren(...primary.map(([n, l, sub]) => el("div", { class: "kpi" },
     el("div", { class: "n" }, n), el("div", { class: "l" }, l), sub ? el("div", { class: "s" }, sub) : null)));
   $("kpi-more").textContent = tr(`Tilbud ${t.status_offer || 0} · Takket nej ${t.status_declined || 0} · Sprunget over ${t.skipped || 0} · Fejl ${t.errors || 0}`);
   $("source-chips").replaceChildren(...o.active.map((a) => {
     const cls = !a.enabled ? "" : a.failures >= 5 ? "bad" : a.failures ? "warn" : "ok";
-    const mode = a.mode === "http" ? (a.live ? "sender" : "dry-run") : "kun push";
+    const mode = a.mode === "http" ? (a.live ? "sender" : "prøvekørsel") : "kun push";
     return el("li", {}, el("span", { class: `dot ${cls}`, title: a.failures ? `${a.failures} fejl i træk` : "ok" }),
       el("a", { href: a.url, target: "_blank", rel: "noopener" }, a.landlord),
       el("span", { class: "muted" }, a.enabled ? `${a.open} ledige` : "slået fra"),
@@ -201,7 +201,7 @@ function renderCharts(o) {
     ] },
   });
   const bins = Array.from({ length: 10 }, (_, i) => o.scores.find((s) => s.bin === i)?.n || 0);
-  chart("chart-scores", { type: "bar", data: { labels: bins.map((_, i) => `${i * 10}–${i * 10 + 9}`), datasets: [{ label: "Annoncer", data: bins, backgroundColor: css("--accent") }] }, options: { plugins: { legend: { display: false } } } });
+  chart("chart-scores", { type: "bar", data: { labels: bins.map((_, i) => `${i * 10}–${i * 10 + 9}`), datasets: [{ label: "Boliger", data: bins, backgroundColor: css("--accent") }] }, options: { plugins: { legend: { display: false } } } });
 
   const secs = o.timing.map((t) => t.seconds).sort((a, b) => a - b);
   const median = secs.length ? secs[Math.floor(secs.length / 2)] : null;
@@ -222,7 +222,7 @@ function outcomeBadge(outcome) {
 
 function renderEvents(o) {
   $("events").replaceChildren(
-    el("tr", {}, el("th", {}, "Tid"), el("th", {}, "Kilde"), el("th", {}, "Annonce"), el("th", {}, "Hændelse")),
+    el("tr", {}, el("th", {}, "Tid"), el("th", {}, "Hjemmeside"), el("th", {}, "Bolig"), el("th", {}, "Hændelse")),
     ...o.events.map((e) => el("tr", {}, el("td", {}, when(e.at)), el("td", {}, e.source),
       el("td", {}, e.url ? el("a", { href: e.url, target: "_blank", rel: "noopener" }, e.title || e.listing_id) : e.listing_id),
       el("td", {}, outcomeBadge(e.kind)))),
@@ -236,7 +236,7 @@ function renderListings() {
   const groups = { interesting: ["submitted", "dry_run", "match"], skipped: ["filtered", "low_score", "stopped", "skipped"], error: ["error", "submit_failed"] };
   const rows = o.listings.filter((l) => f === "all" || (groups[f] || [f]).includes(l.outcome));
   $("listings").replaceChildren(
-    el("tr", {}, ...["Opdaget", "Annonce", "Område", "Pris i alt", "m²", "Vær.", "Score", "Resultat", "Udlejers svar"].map((h, i) => el("th", { class: i > 2 && i < 7 ? "num" : (i === 2 ? "hide-sm" : null) }, h))),
+    el("tr", {}, ...["Opdaget", "Bolig", "Område", "Pris i alt", "m²", "Vær.", "Score", "Resultat", "Udlejers svar"].map((h, i) => el("th", { class: i > 2 && i < 7 ? "num" : (i === 2 ? "hide-sm" : null) }, h))),
     ...rows.map((l) => {
       const select = el("select", { "aria-label": "Udlejers svar", onchange: async (ev) => {
         await api("/listings/status", { method: "POST", body: { source: l.source, id: l.id, status: ev.target.value || null } });
@@ -256,7 +256,7 @@ function renderListings() {
           return el("div", { style: "margin:6px 0" }, el("strong", {}, when(e.at)), " ", outcomeBadge(e.kind),
             d.seconds !== undefined ? el("span", { class: "muted" }, ` ${Math.round(d.seconds)} sek. efter opdagelse`) : null,
             d.summary ? el("div", { class: "preview" }, d.summary.join("\n")) : null,
-            proposal ? el("div", {}, el("p", {}, `LLM-forslag (${proposal.confidence}/100): ${proposal.purpose}`),
+            proposal ? el("div", {}, el("p", {}, `AI-forslag (${proposal.confidence}/100): ${proposal.purpose}`),
               ...(proposal.problems || []).map((x) => el("p", { class: "errors" }, x)),
               proposal.summary?.length ? el("div", { class: "preview" }, proposal.summary.join("\n")) : null,
               el("pre", { class: "preview" }, JSON.stringify(proposal.submit, null, 2))) : null);
@@ -273,13 +273,13 @@ function renderListings() {
         el("td", {}, select)), details];
     }).flat(),
   );
-  if (!rows.length) $("listings").append(el("tr", {}, el("td", { colspan: 9, class: "muted" }, "Ingen annoncer her endnu.")));
+  if (!rows.length) $("listings").append(el("tr", {}, el("td", { colspan: 9, class: "muted" }, "Ingen boliger her endnu.")));
 }
 $("listing-filter").addEventListener("change", renderListings);
 
 $("enabled").addEventListener("change", async (ev) => {
   const enabled = ev.target.checked;
-  if (MODE === "live" && !enabled && !confirm("Slå Lejebolig agent fra? Workeren holder op med at hente annoncer, og intet bliver sendt.")) { ev.target.checked = true; return; }
+  if (MODE === "live" && !enabled && !confirm("Slå Lejebolig agent fra? Agenten holder op med at tjekke hjemmesiderne, og der sendes hverken ansøgninger eller push.")) { ev.target.checked = true; return; }
   await api("/switch", { method: "POST", body: { enabled } });
   $("enabled-label").textContent = tr(enabled ? "Aktiv" : "Slået fra");
   const where = MODE === "live" ? "" : ` (kun ${MODE === "demo" ? "demo" : "test"})`;
@@ -304,7 +304,7 @@ async function saveSetting(key, value, errBox) {
 function notSavedNotice(key, what) {
   if (state.settings[key]) return null;
   if (MODE !== "live") return el("p", { class: "notice" }, `${what} findes ikke i ${MODE === "demo" ? "demodatabasen" : "testdatabasen"} endnu. ${MODE === "demo" ? "Lav nye demodata fra banneret øverst." : "Den lægges ind ved første testkørsel i Systemtjek."}`);
-  return el("p", { class: "notice" }, `${what} er ikke gemt i dashboardet endnu. Indtil du gemmer her, bruger agenten ${key === "sources" ? "standardkilderne fra repoet" : "GitHub-secrets (PROFILE_YAML/MESSAGE_MD)"}.`);
+  return el("p", { class: "notice" }, `${what} er ikke gemt i dashboardet endnu. Indtil du gemmer her, bruger agenten ${key === "sources" ? "hjemmesiderne fra repoet (config/sources)" : "GitHub-secrets (PROFILE_YAML/MESSAGE_MD)"}.`);
 }
 
 const num = (v) => (v === "" || v === null || v === undefined ? undefined : Number(v));
@@ -323,7 +323,7 @@ function renderCriteria() {
     field("Min. værelser", el("input", { name: "min_rooms", type: "number", min: 0, value: s.min_rooms ?? "" })),
     field("Maks. værelser", el("input", { name: "max_rooms", type: "number", min: 0, value: s.max_rooms ?? "" })),
     field("Maks. husleje i alt inkl. aconto (kr./md.)", el("input", { name: "max_total_rent", type: "number", min: 0, value: s.max_total_rent ?? "" })),
-    field("Maks. husleje uden aconto (valgfri)", el("input", { name: "max_rent", type: "number", min: 0, value: s.max_rent ?? "" })),
+    field("Maks. husleje uden aconto (kr./md., valgfri)", el("input", { name: "max_rent", type: "number", min: 0, value: s.max_rent ?? "" })),
     field("Maks. ansøgninger pr. døgn", el("input", { name: "max_submissions_per_day", type: "number", min: 0, value: lim.max_submissions_per_day ?? 5 })),
     errBox,
     el("div", { class: "actions full" }, el("button", { class: "btn primary", type: "submit" }, "Gem kriterier")),
@@ -413,7 +413,7 @@ function renderScoring() {
       return el("div", { class: `wish w-${w.weight}` }, weight,
         el("input", { value: w.text, maxlength: 200, "aria-label": "Ønske", placeholder: "fx Altan mod syd", oninput: (e) => { w.text = e.target.value; update(false); } }),
         el("button", { class: "btn small", type: "button", title: "Fjern", "aria-label": `Fjern ${w.text}`, onclick: () => { wishes.splice(i, 1); update(); } }, "×"));
-    }) : [el("p", { class: "muted" }, "Ingen ønsker endnu. Uden ønsker vurderer LLM'en kun ud fra en tom liste, så tilføj mindst ét.")]));
+    }) : [el("p", { class: "muted" }, "Ingen ønsker endnu. Uden ønsker har AI'en intet at vurdere ud fra, så tilføj mindst ét.")]));
     const have = new Set(wishes.map((w) => w.text.trim().toLowerCase()));
     chips.replaceChildren(...WISH_SUGGESTIONS.filter(([t]) => !have.has(t.toLowerCase())).map(([t, wgt]) =>
       el("button", { type: "button", class: `chip-btn w-${wgt}`, title: `${tr(WEIGHTS[wgt])}: ${tr(WEIGHT_HELP[wgt])}`, onclick: () => { wishes.push({ text: tr(t), weight: wgt }); update(); } }, `+ ${tr(t)}`)));
@@ -425,8 +425,8 @@ function renderScoring() {
       el("span", {}, label, hint ? el("span", { class: "muted small" }, ` · ${tr(hint)}`) : null)));
 
   // 3. thresholds
-  const sendAt = el("input", { type: "number", min: 0, max: 100, value: s.min_score ?? 70, "aria-label": "Send ved score" });
-  const sendRange = el("input", { type: "range", min: 0, max: 100, step: 5, value: s.min_score ?? 70, "aria-label": "Send ved score" });
+  const sendAt = el("input", { type: "number", min: 0, max: 100, value: s.min_score ?? 70, "aria-label": "Søg automatisk fra score" });
+  const sendRange = el("input", { type: "range", min: 0, max: 100, step: 5, value: s.min_score ?? 70, "aria-label": "Søg automatisk fra score" });
   // The low-score push is set in the Notifikationer tab; the scale shows what is saved.
   const pushOn = { checked: nt.on_low_score ?? true }, pushAt = { value: s.notify_min_score ?? 0 };
   const scale = el("div", { class: "scale" });
@@ -440,11 +440,11 @@ function renderScoring() {
     const from = pushOn.checked ? Math.max(0, Math.min(send, Number(pushAt.value) || 0)) : send;
     scale.replaceChildren(
       el("span", { class: "seg skip", style: `flex:${from}` }, from >= 12 ? "springes over" : ""),
-      el("span", { class: "seg maybe", style: `flex:${send - from}` }, send - from >= 12 ? "push, du søger selv" : ""),
-      el("span", { class: "seg send", style: `flex:${100 - send}` }, 100 - send >= 12 ? "ansøgning" : ""));
+      el("span", { class: "seg maybe", style: `flex:${send - from}` }, send - from >= 12 ? "push: søg selv" : ""),
+      el("span", { class: "seg send", style: `flex:${100 - send}` }, 100 - send >= 12 ? "søges automatisk" : ""));
     scaleText.textContent = (from > 0 ? tr(`0–${from - 1}: springes over uden push. `) : "") +
       (send > from ? tr(`${from}–${send - 1}: push “Lav score”, du kan søge selv. `) : "") +
-      tr(`${send}–100: ansøgning sendes automatisk (kun på kilder med “Send for alvor” og dry-run slået fra; ellers en push med kladden).`);
+      tr(`${send}–100: søges automatisk (kun på hjemmesider med “Send for alvor”, og når prøvekørsel er slået fra; ellers får du en push med udkastet).`);
     preview.textContent = promptPreview(wishes, inputs);
   }
 
@@ -461,25 +461,25 @@ function renderScoring() {
   $("scoring").replaceChildren(...[
     converted ? el("p", { class: "notice" }, "Din fritekst er delt op i punkter med en gættet vægt. Tjek dem, og gem.") : null,
     el("div", { class: "section first" }, el("h3", {}, "1. Bløde ønsker"),
-      el("p", { class: "muted" }, "Det, du gerne vil have, men som ikke kan tjekkes som et tal. LLM'en giver en score fra 0 til 100 ud fra dem. Vægt: ",
+      el("p", { class: "muted" }, "Det, du gerne vil have, men som ikke kan tjekkes som et tal. AI'en giver hver bolig en score fra 0 til 100 ud fra dem. Vægt: ",
         ...Object.entries(WEIGHTS).map(([k, t], i) => el("span", {}, i ? " · " : "", el("strong", {}, t), ` ${WEIGHT_HELP[k]}`)), "."),
       rows,
       el("div", { class: "actions" }, el("button", { class: "btn", type: "button", onclick: () => { wishes.push({ text: "", weight: "nice" }); update(); rows.querySelector(".wish:last-child input")?.focus(); } }, "Tilføj ønske")),
       el("p", { class: "muted small" }, "Forslag (klik for at tilføje):"), chips),
-    el("div", { class: "section" }, el("h3", {}, "2. Det får LLM'en at se"),
-      el("p", { class: "muted" }, "Kun fakta om boligen. Dit navn, din kontaktinfo og din ansøgningstekst sendes aldrig til LLM'en. Færre felter = mindre at tage fejl af; beskrivelsen er den vigtigste."),
+    el("div", { class: "section" }, el("h3", {}, "2. Det må AI'en se"),
+      el("p", { class: "muted" }, "Kun fakta om boligen. Dit navn, din kontaktinfo og din ansøgningstekst sendes aldrig til AI'en. Færre felter giver mindre at tage fejl af. Beskrivelsen er den vigtigste."),
       el("div", { class: "input-grid" }, ...inputBoxes),
       el("div", { class: "actions" },
         el("button", { class: "btn small", type: "button", onclick: () => { inputs.clear(); DEFAULT_LLM_INPUTS.forEach((k) => inputs.add(k)); renderScoringKeep(); } }, "Anbefalet"))),
-    el("div", { class: "section" }, el("h3", {}, "3. Hvornår der sendes"),
+    el("div", { class: "section" }, el("h3", {}, "3. Hvornår agenten søger"),
       el("div", { class: "thresholds" },
-        el("label", {}, "Send ansøgning ved score fra", el("div", { class: "range-row" }, sendRange, sendAt))),
+        el("label", {}, "Søg automatisk fra score", el("div", { class: "range-row" }, sendRange, sendAt))),
       scale, scaleText,
       el("p", { class: "muted small" }, "Push ved lav score slås til og fra under ", el("button", { class: "link", type: "button", "data-ro-ok": true, onclick: () => showTab("notify") }, "Notifikationer"), ".")),
-    el("details", { class: "section" }, el("summary", {}, "Sådan ser LLM'en en annonce (forhåndsvisning)"),
-      el("p", { class: "muted small" }, "Med den nyeste annonce i oversigten. Beskrivelsen hentes fra annoncesiden, når agenten kører."), preview),
+    el("details", { class: "section" }, el("summary", {}, "Sådan ser AI'en en bolig (forhåndsvisning)"),
+      el("p", { class: "muted small" }, "Med den nyeste bolig i oversigten. Beskrivelsen hentes fra annoncesiden, når agenten kører."), preview),
     errBox,
-    el("div", { class: "actions sticky-bar" }, el("button", { class: "btn primary", onclick: save }, "Gem LLM-vurdering")),
+    el("div", { class: "actions sticky-bar" }, el("button", { class: "btn primary", onclick: save }, "Gem AI-vurdering")),
   ].filter(Boolean));
   // "Anbefalet" redraws the checkboxes with the defaults, keeping unsaved wishes and thresholds.
   function renderScoringKeep() { inputBoxes.forEach((b, i) => { b.querySelector("input").checked = inputs.has(Object.keys(LLM_INPUTS)[i]); }); update(false); }
@@ -617,7 +617,7 @@ function renderMessage() {
     const rows = listings.slice(0, 8);
     if (templates.length < 2 || !rows.length) { usage.replaceChildren(); return; }
     const rl = ruleList();
-    usage.replaceChildren(el("h3", {}, "Hvilken tekst får de seneste annoncer?"),
+    usage.replaceChildren(el("h3", {}, "Hvilken tekst får de seneste boliger?"),
       el("div", { class: "table-wrap" }, el("table", {}, ...rows.map((l) => el("tr", {},
         el("td", {}, l.title || l.address || l.id), el("td", { class: "muted" }, l.source),
         el("td", {}, el("span", { class: "badge" }, chooseTemplate(templates, rl, l))))))));
@@ -644,7 +644,7 @@ function renderMessage() {
       counter.textContent = `${rendered.length} ${tr("tegn")}` + (over.length ? ` · ${tr("for lang til")}: ${over.join(", ")}` : "");
       counter.className = over.length ? "errors" : "muted";
       preview.textContent = rendered;
-      sampleNote.textContent = `${tr("Med annoncen")}: ${l.title || l.address}`;
+      sampleNote.textContent = `${tr("Med boligen")}: ${l.title || l.address}`;
       drawUsage();
     };
     ta.addEventListener("input", update);
@@ -663,7 +663,7 @@ function renderMessage() {
         el("div", { class: "input-grid" }, ...srcBoxes),
         el("form", { class: "settings", onsubmit: (e) => e.preventDefault() }, field("Postnumre (komma)", zips), field("Min. værelser", minR), field("Maks. værelser", maxR))),
       el("div", { class: "section" }, el("h3", {}, "Tekst"),
-        el("p", { class: "muted" }, "Pladsholdere: ", ...PLACEHOLDERS.map((p) => el("code", { translate: "no" }, `{${p}} `)), " LLM'en ændrer aldrig teksten."),
+        el("p", { class: "muted" }, "Pladsholdere: ", ...PLACEHOLDERS.map((p) => el("code", { translate: "no" }, `{${p}} `)), " AI'en ændrer aldrig teksten."),
         ta, counter),
       el("div", { class: "section" }, el("h3", {}, "Forhåndsvisning"), sampleNote, preview),
       isDefault ? null : el("div", { class: "actions section" }, el("button", { class: "btn danger", type: "button", onclick: () => {
@@ -687,7 +687,7 @@ function renderMessage() {
   draw();
   $("message").replaceChildren(...[
     notSavedNotice("message", "Teksten"),
-    el("p", { class: "muted" }, "Du kan have flere tekster, fx en kort til udlejere med tegngrænse eller en til større lejligheder. Agenten vælger skabelon ud fra reglerne; LLM'en skriver aldrig teksten."),
+    el("p", { class: "muted" }, "Du kan have flere tekster, fx en kort til udlejere med tegngrænse eller en til større lejligheder. Agenten vælger skabelon ud fra reglerne, og AI'en skriver aldrig teksten."),
     strip, editor, usage, errBox,
     el("div", { class: "actions sticky-bar" }, el("button", { class: "btn primary", onclick: save }, "Gem tekster")),
   ].filter(Boolean));
@@ -810,10 +810,10 @@ function renderNotify() {
         box.querySelector(".nrule:last-child input:not([type])")?.focus();
       } }, `+ ${tr(label)}`))),
     usage,
-    el("p", { class: "muted small" }, "Husleje er prisen på hjemmesidens liste uden aconto. Mangler en værdi (fx husleje), tæller den som opfyldt. Nødstoppet stopper også disse push. Ved et udbrud af mange nye boliger på én gang sendes kun en advarsel."),
+    el("p", { class: "muted small" }, "Husleje er prisen på hjemmesidens liste uden aconto. Mangler en værdi (fx husleje), tæller den som opfyldt. Slår du Aktiv fra øverst, stopper disse push også. Dukker mange nye boliger op på én gang, sendes kun en advarsel."),
     errBox,
     el("div", { class: "actions sticky-bar" }, el("button", { class: "btn primary", onclick: saveRules }, "Gem regler"), testBtn,
-      MODE !== "live" ? el("span", { class: "muted small" }, "Testbeskeden kan kun sendes i rigtig tilstand.") : null),
+      MODE !== "live" ? el("span", { class: "muted small" }, "Testbeskeden kan kun sendes i Live-tilstand.") : null),
   ].filter(Boolean));
 
   // Pushes from the agent after it has looked at a listing (agent/run.py).
@@ -832,12 +832,12 @@ function renderNotify() {
   };
   $("notify-agent").replaceChildren(
     el("p", { class: "muted" }, "Når agenten har vurderet en bolig, kan den også sende en push."),
-    el("label", { class: "check" }, onFiltered, "Push for boliger, der falder i de hårde krav"),
+    el("label", { class: "check" }, onFiltered, "Push for boliger, der ikke opfylder de faste krav"),
     el("div", { class: "low-push section" },
-      el("label", { class: "check" }, onLow, el("span", {}, `Push ved lav score (under ${sendAt}) fra score`)), lowAt),
-    el("p", { class: "muted small" }, `Boliger med score fra ${sendAt} søges automatisk. Grænsen ændres under Kriterier → LLM-vurdering.`),
+      el("label", { class: "check" }, onLow, el("span", {}, "Push ved lav score, fra score")), lowAt),
+    el("p", { class: "muted small" }, `Boliger med score fra ${sendAt} søges automatisk, så lav score betyder under ${sendAt}. Grænsen ændres under Kriterier → AI-vurdering.`),
     el("div", { class: "section" }, el("h3", {}, "Sendes altid"),
-      el("p", { class: "muted small" }, "Match (du skal selv søge), Ville søge (dry-run), Sendt, Ikke sendt, Stoppet (fx captcha), Afsendelse fejlede og Fejl. De kan ikke slås fra, så du aldrig går glip af noget, agenten har gjort eller ikke kunne.")),
+      el("p", { class: "muted small" }, "En push, når du skal søge selv, når agenten har søgt eller ville have søgt (prøvekørsel), når en ansøgning ikke blev sendt, og når agenten stoppede (fx ved en captcha) eller fejlede. De kan ikke slås fra, så du altid ved, hvad agenten har gjort.")),
     agentErr,
     el("div", { class: "actions" }, el("button", { class: "btn primary", onclick: saveAgent }, "Gem")));
 }
@@ -866,7 +866,7 @@ function renderSources() {
     const auto = s.submit?.mode === "http" && !problem;
     const mode = auto ? el("span", { class: "badge" }, FLOWS[s.submit.flow] || s.submit.flow)
       : s.submit?.mode === "http" ? el("span", { class: "badge bad", title: problem }, `ufuldstændig: ${problem}`)
-      : s.submit?.mode === "llm" ? el("span", { class: "badge warn" }, "LLM-forslag") : el("span", { class: "badge muted" }, "kun push");
+      : s.submit?.mode === "llm" ? el("span", { class: "badge warn" }, "AI-forslag") : el("span", { class: "badge muted" }, "kun push");
     return el("tr", {},
       el("td", {}, el("strong", {}, s.landlord || s.name), el("div", { class: "muted" }, s.name), el("a", { href: s.discover.url, target: "_blank", rel: "noopener", class: "muted" }, new URL(s.discover.url).host)),
       el("td", {}, mode),
@@ -875,7 +875,7 @@ function renderSources() {
       el("td", {}, el("label", { class: "check" }, el("input", { type: "checkbox", checked: s.enabled, onchange: async (ev) => { sources[i].enabled = ev.target.checked; await saveSetting("sources", sources, errBox); } }), "Aktiv")),
       el("td", {}, auto ? el("label", { class: "check" }, el("input", { type: "checkbox", checked: live.has(s.name), onchange: async (ev) => {
         const p = currentProfile(); const set = new Set(p.limits?.live_sources || []);
-        if (ev.target.checked) { if (!confirm(`Tillad rigtige ansøgninger til ${s.landlord}? (Kræver også at dry-run er slået fra nedenfor.)`)) { ev.target.checked = false; return; } set.add(s.name); } else set.delete(s.name);
+        if (ev.target.checked) { if (!confirm(`Tillad rigtige ansøgninger til ${s.landlord}? (Prøvekørsel skal også være slået fra nedenfor.)`)) { ev.target.checked = false; return; } set.add(s.name); } else set.delete(s.name);
         p.limits = { ...p.limits, live_sources: [...set] }; await saveSetting("profile", p, errBox);
       } }), el("span", { title: "Agenten læser annoncesiden før hver afsendelse og stopper med en push, hvis der er captcha, eller formularen har ændret sig." }, "Send for alvor"))
         : el("span", { class: "muted", title: problem || "" }, "–")),
@@ -892,9 +892,9 @@ function renderSources() {
     el("div", { class: "actions", style: "margin-top:12px" },
       el("label", { class: "check" }, el("input", { type: "checkbox", checked: dryRun, onchange: async (ev) => {
         const p = currentProfile();
-        if (!ev.target.checked && !confirm("Slå dry-run fra? Kilder med “Send for alvor” kan så sende rigtige ansøgninger, når workflowet køres med dry_run=false.")) { ev.target.checked = true; return; }
+        if (!ev.target.checked && !confirm("Slå prøvekørsel fra? Hjemmesider med “Send for alvor” kan så sende rigtige ansøgninger.")) { ev.target.checked = true; return; }
         p.limits = { ...p.limits, dry_run: ev.target.checked }; await saveSetting("profile", p, errBox);
-      } }), "Dry-run for alle (intet sendes)"),
+      } }), "Prøvekørsel for alle (intet sendes)"),
       el("button", { class: "btn", onclick: openCatalog }, "Vælg fra forslag"),
       el("button", { class: "btn primary", onclick: openAddSite }, "Tilføj hjemmeside")),
     errBox,
@@ -951,7 +951,7 @@ function renderCatalog(target) {
               if (!(await saveSetting("sources", next, errBox))) return;
               const p = currentProfile();
               if (p.country !== country) { p.country = country; await saveSetting("profile", p, errBox); }
-              toast(tr("Tilføjet. Den hentes fra næste minut; der sendes intet, før du slår “Send for alvor” til."));
+              toast(tr("Tilføjet. Den tjekkes fra næste minut, men der sendes ingen ansøgninger, før du slår “Send for alvor” til."));
               if (target.isConnected) renderCatalog(target);
             } }, "Tilføj"));
       }));
@@ -1019,7 +1019,7 @@ function openAddSite() {
 
 async function pollSuggestion(id, url, status, errBox) {
   const started = Date.now();
-  const steps = ["Starter en kørsel i GitHub Actions…", "Henter siden og finder annoncekortene…", "LLM'en foreslår felterne, og forslaget testes mod siden…", "Læser en annonceside og formularen…"];
+  const steps = ["Starter en kørsel i GitHub Actions…", "Henter siden og finder annoncekortene…", "AI'en foreslår felterne, og forslaget testes mod siden…", "Læser en annonceside og formularen…"];
   for (;;) {
     const secs = Math.round((Date.now() - started) / 1000);
     const job = await api(`/suggest/${id}`);
@@ -1089,7 +1089,7 @@ function openSourceEditor(index, original, suggestion) {
   const det = src.detail || {};
   const detType = sel({ "": "– læses ikke", text_regex: "Sidens tekst + regex", embedded_json: "JSON i siden (avanceret)" }, det.type || "");
   const container = inp(det.container, { placeholder: "fx main (tom = hele siden)" });
-  const remove = inp((det.remove || []).join(", "), { placeholder: "fx .contact-person (fjernes før LLM)" });
+  const remove = inp((det.remove || []).join(", "), { placeholder: "fx .contact-person (fjernes, før AI'en ser siden)" });
   const detRows = Object.entries(DETAIL_FIELDS).map(([name, label]) => {
     const spec = det.fields?.[name] || {};
     const value = name === "utilities" ? (spec.sum_regex || []).join("\n") : (spec.regex || "");
@@ -1099,7 +1099,7 @@ function openSourceEditor(index, original, suggestion) {
 
   // 4. applying
   const sub = src.submit || {};
-  const mode = sel({ manual: "Kun push (du søger selv)", http: "Udfyld og send formularen", llm: "LLM foreslår felter (kun dry-run)" }, sub.mode || "manual");
+  const mode = sel({ manual: "Kun push (du søger selv)", http: "Udfyld og send formularen", llm: "AI foreslår felter (kun prøvekørsel)" }, sub.mode || "manual");
   const flow = sel(FLOWS, sub.flow || "form_post");
   const reason = inp(sub.reason, { placeholder: "Vises i pushen, fx: formularen har captcha" });
   const formSel = inp(sub.form_selector || (sub.form_id ? `form#${sub.form_id}` : ""), { placeholder: "fx form#apply" });
@@ -1188,7 +1188,7 @@ function openSourceEditor(index, original, suggestion) {
     if (!r || !r.listings) { result.replaceChildren(); return; }
     const missing = Object.entries(r.missing || {}).filter(([, n]) => n).map(([k, n]) => `${k} mangler på ${n}`).join(", ");
     result.replaceChildren(
-      el("p", {}, el("strong", {}, `Fandt ${r.count} annoncer (${r.open} ledige).`), " ", missing || "Alle felter fundet."),
+      el("p", {}, el("strong", {}, `Fandt ${r.count} boliger (${r.open} ledige).`), " ", missing || "Alle felter fundet."),
       el("div", { class: "table-wrap" }, el("table", {}, el("tr", {}, ...["Id", "Adresse", "Postnr.", "Husleje", "m²", "Vær.", "Ledig fra", "Åben"].map((h) => el("th", {}, h))),
         ...r.listings.map((l) => el("tr", {}, el("td", {}, el("a", { href: l.url, target: "_blank", rel: "noopener" }, String(l.id).slice(0, 40))), el("td", {}, l.address || "–"), el("td", {}, l.zip || "–"),
           el("td", { class: "num" }, kr(l.rent)), el("td", { class: "num" }, l.m2 ?? "–"), el("td", { class: "num" }, l.rooms ?? "–"), el("td", {}, l.available_from || "–"), el("td", {}, l.open ? "ja" : "nej"))))));
@@ -1258,7 +1258,7 @@ function openSourceEditor(index, original, suggestion) {
 
 // ---------------------------------------------------------------- history
 async function renderHistory() {
-  const names = { profile: "Profil", message: "Tekst", sources: "Hjemmesider" };
+  const names = { profile: "Profil", message: "Ansøgningstekst", sources: "Hjemmesider" };
   const parts = [];
   for (const key of Object.keys(names)) {
     const rows = await api(`/settings/${key}/history`);
@@ -1278,7 +1278,7 @@ async function renderHistory() {
 
 // ---------------------------------------------------------------- Systemtjek (test mode)
 const checkState = { real: false, runId: null, runBox: null };
-const TIMING_STEPS = [["started", "Agenten startede"], ["filtered", "Hårde filtre"], ["scored", "Score"], ["prepared", "Ansøgning forberedt"],
+const TIMING_STEPS = [["started", "Agenten startede"], ["filtered", "Faste krav"], ["scored", "Score"], ["prepared", "Ansøgning forberedt"],
   ["submitted", "Formular sendt"], ["notified", "Push"]];
 const FINAL_KINDS = ["submitted", "submit_failed", "error", "stopped", "filtered", "low_score", "skipped", "dry_run", "match"];
 const secsBetween = (a, b) => (a && b ? Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 1000)) : null);
@@ -1299,7 +1299,7 @@ function renderChecks() {
     ...[[false, "Mock"], [true, "Rigtige integrationer"]].map(([real, label]) => el("button", { type: "button", role: "radio", "aria-checked": String(checkState.real === real),
       onclick: (e) => { checkState.real = real; toggle.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b === e.currentTarget))); explain.textContent = tr(EXPLAIN[real]); } }, label)));
   const EXPLAIN = {
-    false: "Mock: regelbaseret score i stedet for LLM, og push skrives kun i GitHub-loggen. Koster intet.",
+    false: "Mock: regelbaseret score i stedet for AI, og push skrives kun i GitHub-loggen. Koster intet.",
     true: "Rigtige integrationer: ét rigtigt Gemini-kald på testannoncen og en rigtig push med [TEST] i titlen. Stadig kun syntetiske data og Workerens egen testformular.",
   };
   const explain = el("p", { class: "muted" }, EXPLAIN[checkState.real]);
@@ -1331,7 +1331,7 @@ function renderChecks() {
     el("div", { class: "card" }, el("h2", {}, "Systemtjek"),
       el("p", { class: "muted" }, "Tjekker hver integration for sig og kører derefter hele kæden fra annonce til afsendt formular gennem GitHub Actions, mod Workerens egen sandkasse. Ingen udlejer kontaktes, og dine rigtige data røres ikke."),
       toggle, explain),
-    el("div", { class: "card" }, el("h2", {}, "1. Worker-tjek"), el("p", { class: "muted" }, "Database, KV, kilderne (kun læsning), GitHub og agent-API. Med rigtige integrationer også en push."),
+    el("div", { class: "card" }, el("h2", {}, "1. Worker-tjek"), el("p", { class: "muted" }, "Database, KV, hjemmesiderne (kun læsning), GitHub og agent-API. Med rigtige integrationer også en push."),
       el("div", { class: "actions" }, checkBtn), checkList),
     el("div", { class: "card" }, el("h2", {}, "2. Hele kæden"), el("p", { class: "muted" }, "Starter apply-workflowet med en testannonce. Det tager typisk 1–2 minutter, mest opstart af GitHub-runneren."),
       el("div", { class: "actions" }, runBtn), runBox),
@@ -1361,7 +1361,7 @@ function renderRun(box, r) {
   for (const [key, label] of TIMING_STEPS) {
     if (key === "notified" || !t[key]) continue;
     let detail = `${secsBetween(r.created_at, t[key])} sek. efter start`;
-    if (key === "scored") detail += r.mock ? " · regelbaseret (mock)" : " · LLM (Gemini)";
+    if (key === "scored") detail += r.mock ? " · regelbaseret (mock)" : " · AI (Gemini)";
     steps.push(stepRow(true, label, detail));
   }
   if (r.submissions.length) steps.push(stepRow(true, "Claim (dedup + døgnloft)", `status ${r.submissions[0].status}`));

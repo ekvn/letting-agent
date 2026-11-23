@@ -167,7 +167,7 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
   }
 
   if (path === "/notify/test" && request.method === "POST") {
-    if (mode !== "live") return json({ ok: false, errors: ["testbeskeden sendes kun i rigtig tilstand"] }, 403);
+    if (mode !== "live") return json({ ok: false, errors: ["testbeskeden kan kun sendes i Live-tilstand"] }, 403);
     if (!env.NTFY_TOPIC) return json({ ok: false, errors: ["NTFY_TOPIC er ikke sat som secret på Workeren"] }, 409);
     await push(env, {
       title: "Lejebolig agent: testbesked",

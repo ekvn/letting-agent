@@ -17,7 +17,7 @@ It is **not** a listing aggregator. It applies only to listings that match your 
   <img src="docs/screenshots/web-01-overview.jpg" alt="Overview with key figures, sources, upcoming viewings and a push notification" width="410">
   <img src="docs/screenshots/web-02-listing-detail.jpg" alt="Listings: applied 56 seconds after the listing went up" width="410">
   <img src="docs/screenshots/web-03-charts.jpg" alt="Charts: applications per week, score distribution, time from detection to application" width="410">
-  <img src="docs/screenshots/web-04-scoring.jpg" alt="LLM assessment: weighted wishes and what the LLM may see" width="410">
+  <img src="docs/screenshots/web-04-scoring.jpg" alt="AI assessment: weighted wishes and what the AI may see" width="410">
   <img src="docs/screenshots/web-05-templates.jpg" alt="Your own application texts, chosen by rules" width="410">
   <img src="docs/screenshots/web-06-catalog.jpg" alt="Choose your own websites from suggestions per country" width="410">
 </p>
@@ -73,7 +73,7 @@ An added site is fetched from the next minute, but nothing is sent until you tur
 
 - **Dry-run by default.** A real submission needs all of: `limits.dry_run: false`, the source in `limits.live_sources`, and the workflow started with `dry_run=false` (the Worker does that; manual runs default to `true`). `FORCE_DRY_RUN=true` on the Worker keeps every automatic run dry.
 - **Dedup** and a **daily limit** enforced atomically in D1, so two concurrent runs can never both apply.
-- **Kill switch**: the toggle in the dashboard, or `ENABLED=false` in KV.
+- **Kill switch**: the *Active* switch at the top of the dashboard, or `ENABLED=false` in KV.
 - **Burst guard**: if a source suddenly shows many "new" listings (usually a changed page), nothing is sent and you get a push.
 - **Stops instead of guessing**: captcha, a changed form, an unknown screening question or missing profile data stop the run with a push and a link. The listing page is read and checked for a captcha right before every submission.
 - **Only complete setups can send**: "Send for real" is offered only for sources whose submit setup is complete (e.g. a form selector and at least one field), and the dashboard refuses to save an incomplete one. A broken adapter ends in a push, never a silent crash.
@@ -162,7 +162,7 @@ cd worker && npx wrangler secret put DASHBOARD_PASSWORD
 
 Then open your Worker's URL. Without a password the dashboard routes return 404 and everything runs with push notifications only.
 
-From the dashboard you can see what was found, scored, applied to and skipped (with charts), record landlords' answers, and edit your criteria, applicant details, message and sources. The dashboard is in Danish or English (DA/EN switch in the header; the default follows the browser). Under *Text* you can keep several application texts (e.g. a short one for a landlord with a character limit); a rule per text (websites, postcodes, rooms) decides which one a listing gets, and the first text is the default. Under *LLM assessment* you list your soft wishes with a weight (must / important / nice / avoid), choose which listing facts the LLM sees (never your personal details), and set the score from which it applies. Under *Notifications* you set up rules for "New listing" pushes (websites, postcodes or area names, rent, rooms, m², with a preview of which recent listings would have matched), choose the low-score and filtered-listing pushes, and send a test message to your ntfy app. Settings are stored in D1 with versions and rollback, and the agent uses them from the next run.
+From the dashboard you can see what was found, scored, applied to and skipped (with charts), record landlords' answers, and edit your criteria, applicant details, application text and websites. The dashboard is in Danish or English (DA/EN switch in the header; the default follows the browser). Under *Application text* you can keep several application texts (e.g. a short one for a landlord with a character limit); a rule per text (websites, postcodes, rooms) decides which one a listing gets, and the first text is the default. Under *Criteria → AI assessment* you list your soft wishes with a weight (must / important / nice / avoid), choose which listing facts the AI sees (never your personal details), and set the score from which it applies. Under *Notifications* you set up rules for "New listing" pushes (websites, postcodes or area names, rent, rooms, m², with a preview of which recent listings would have matched), choose the low-score and filtered-listing pushes, and send a test message to your ntfy app. Settings are stored in D1 with versions and rollback, and the agent uses them from the next run.
 
 The header has a **Live / Demo / Test** switch. Each mode has its own D1 database and KV prefix, chosen by the Worker from the `X-Bolig-Mode` header, so demo and test cannot read or change real data:
 

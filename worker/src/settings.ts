@@ -210,7 +210,7 @@ export function validateProfile(value: unknown): string[] {
   }
   if (search.llm_inputs !== undefined) {
     const inputs = search.llm_inputs as unknown[];
-    if (!Array.isArray(inputs) || inputs.length === 0) errors.push("vælg mindst én ting, LLM'en må se");
+    if (!Array.isArray(inputs) || inputs.length === 0) errors.push("vælg mindst én ting, AI'en må se");
     else for (const n of inputs) if (!LLM_INPUTS.includes(String(n))) errors.push(`ukendt LLM-input: ${n}`);
   }
   const country = (p as Record<string, unknown>).country;
