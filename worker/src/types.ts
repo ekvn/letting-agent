@@ -27,6 +27,8 @@ export interface DiscoverConfig {
   item_selector?: string;
   /** Keep only listings whose zip is in these codes/ranges ("1000-2999"). */
   include_zip?: string[];
+  /** Leave out listings that are not homes: field (id, url, title, address) -> regex, case-insensitive. */
+  skip_when?: Record<string, string>;
   url_template?: string;
   fields: Record<string, FieldSpec>;
   open_when?: Record<string, string | number | boolean | null>;

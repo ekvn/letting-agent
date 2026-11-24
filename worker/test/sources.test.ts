@@ -41,14 +41,20 @@ describe("heimstaden", () => {
 describe("capitalbolig", () => {
   it("uses the url slug as id and parses the card text", async () => {
     const ls = await extractListings(cap, src("capitalbolig"), NOW);
-    expect(ls).toHaveLength(18);
-    expect(new Set(ls.map((l) => l.id)).size).toBe(18);
+    expect(ls).toHaveLength(13); // 18 cards, of which 5 are parking spaces and garages
+    expect(new Set(ls.map((l) => l.id)).size).toBe(13);
     expect(ls.find((l) => l.id === "henriettevej-1a-1-tv-2920-charlottenlund")).toMatchObject({
       address: "Henriettevej 1a, 1 tv", zip: "2920", city: "Charlottenlund", m2: 127.7, rooms: 3, rent: null,
     });
-    const parking = ls.find((l) => l.id === "udlejning-af-p-pladser-ved-skelmosevej-2500-valby")!;
-    expect(parking.m2).toBeNull();
-    expect(parking.rooms).toBeNull();
+  });
+
+  it("leaves out parking spaces and garages (skip_when)", async () => {
+    const ids = (await extractListings(cap, src("capitalbolig"), NOW)).map((l) => l.id);
+    expect(ids.filter((id) => /p-pladser|garager/.test(id))).toEqual([]);
+    const all = await extractListings(cap, { ...src("capitalbolig"), discover: { ...src("capitalbolig").discover, skip_when: undefined } }, NOW);
+    const parking = all.find((l) => l.id === "udlejning-af-p-pladser-ved-skelmosevej-2500-valby")!;
+    expect(parking).toMatchObject({ m2: null, rooms: null });
+    expect(all).toHaveLength(18);
   });
 });
 

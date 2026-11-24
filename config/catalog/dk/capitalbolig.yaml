@@ -8,6 +8,8 @@ discover:
   type: html
   url: https://capitalbolig.dk/ledige-lejemaal/
   item_selector: li[data-post-card-id]
+  # The list also has parking spaces, garages and storage rooms ("udlejning-af-p-pladser-…"): not homes.
+  skip_when: {id: "^udlejning-af-(p-pladser|parkering|garage|carport|depotrum|kælder|pulterrum)"}
   fields:
     id: {selector: a.fusion-column-anchor, attr: href, regex: "/bolig/([^/]+)/"}
     url: {selector: a.fusion-column-anchor, attr: href}

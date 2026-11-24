@@ -104,6 +104,13 @@ export function validateSources(value: unknown): string[] {
     }
     if (d.type !== "json" && d.type !== "html") errors.push(`${at}: discover.type skal være json eller html`);
     if (d.via !== undefined && d.via !== "worker" && d.via !== "github") errors.push(`${at}: discover.via skal være worker eller github`);
+    if (d.skip_when !== undefined) {
+      if (!d.skip_when || typeof d.skip_when !== "object" || Array.isArray(d.skip_when)) errors.push(`${at}: discover.skip_when skal være felt: regex`);
+      else for (const [k, v] of Object.entries(d.skip_when)) {
+        if (typeof v !== "string") errors.push(`${at}: discover.skip_when.${k} skal være en regex`);
+        else checkRegex(errors, `${at} skip_when.${k}`, v);
+      }
+    }
     if (d.type === "html" && !d.item_selector) errors.push(`${at}: html kræver item_selector`);
     if (d.type === "json" && !d.items_path) errors.push(`${at}: json kræver items_path`);
     if (!d.fields || typeof d.fields !== "object" || !("id" in d.fields)) errors.push(`${at}: fields skal have id`);

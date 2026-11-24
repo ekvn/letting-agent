@@ -234,6 +234,15 @@ export function zipIncluded(zip: string | null, patterns: string[] | undefined):
   });
 }
 
+/** True when the listing matches one of discover.skip_when (e.g. a parking space or garage, not a home). */
+export function skipped(listing: Listing, skipWhen: Record<string, string> | undefined): boolean {
+  if (!skipWhen) return false;
+  return Object.entries(skipWhen).some(([field, pattern]) => {
+    const value = (listing as unknown as Record<string, unknown>)[field];
+    return typeof value === "string" && new RegExp(pattern, "i").test(value);
+  });
+}
+
 export async function extractListings(body: string, source: SourceConfig, detectedAt: string): Promise<Listing[]> {
   const raw =
     source.discover.type === "json"
@@ -241,5 +250,5 @@ export async function extractListings(body: string, source: SourceConfig, detect
       : await extractHtmlItems(body, source.discover);
   return raw
     .map((r) => normalize(r, source, detectedAt))
-    .filter((l): l is Listing => l !== null && zipIncluded(l.zip, source.discover.include_zip));
+    .filter((l): l is Listing => l !== null && zipIncluded(l.zip, source.discover.include_zip) && !skipped(l, source.discover.skip_when));
 }
