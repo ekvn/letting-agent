@@ -74,14 +74,18 @@
       <div id="apps-insights" class="stack" hidden>
         <div class="kpis" id="kpis"></div>
         <p class="kpi-more muted" id="kpi-more"></p>
+        <div class="card"><div class="chart-head"><h2>Fra ansøgning til bolig</h2><p class="chart-sub" id="funnel-sub"></p></div><div id="funnel"></div></div>
+        <div class="grid charts">
+          <div class="card wide"><div class="chart-head"><h2>Nye boliger pr. uge</h2><p class="chart-sub" id="weekly-sub"></p></div>
+            <div class="chart-legend" id="weekly-legend"></div><div class="chart-box"><canvas id="chart-weekly" role="img"></canvas></div></div>
+          <div class="card"><div class="chart-head"><h2>Score fra LLM'en</h2><p class="chart-sub" id="scores-sub"></p></div><div class="chart-box"><canvas id="chart-scores" role="img"></canvas></div></div>
+          <div class="card"><div class="chart-head"><h2>Tid til ansøgning</h2><p class="chart-sub" id="timing-sub"></p></div>
+            <p class="hero-n" id="timing-hero"></p><div class="chart-box short"><canvas id="chart-timing" role="img"></canvas></div></div>
+          <div class="card wide"><div class="chart-head"><h2>Pr. hjemmeside</h2><p class="chart-sub">Hvad agenten gjorde med boligerne fra hver hjemmeside.</p></div>
+            <div class="chart-legend" id="sources-legend"></div><div class="chart-box" id="sources-box"><canvas id="chart-sources" role="img"></canvas></div></div>
+        </div>
         <div class="card"><h2>Svar fra udlejere</h2><div id="replies"></div></div>
         <div class="card"><h2>Hjemmesider</h2><ul class="source-list" id="source-chips"></ul></div>
-        <div class="grid charts">
-          <div class="card"><h2>Pr. uge</h2><div class="chart-box"><canvas id="chart-weekly" role="img"></canvas></div></div>
-          <div class="card"><h2>Score-fordeling</h2><div class="chart-box"><canvas id="chart-scores" role="img"></canvas></div></div>
-          <div class="card"><h2>Tid fra opdagelse til ansøgning/push</h2><div class="chart-box"><canvas id="chart-timing" role="img"></canvas></div><p class="muted small" id="timing-summary"></p></div>
-          <div class="card"><h2>Pr. hjemmeside</h2><div class="chart-box"><canvas id="chart-sources" role="img"></canvas></div></div>
-        </div>
         <div class="card"><h2>Seneste hændelser</h2><div class="table-wrap"><table id="events"></table></div></div>
       </div>
     </section>

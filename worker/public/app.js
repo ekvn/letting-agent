@@ -250,8 +250,10 @@ async function resetDemo() {
 function renderKpis(o) {
   const t = o.totals;
   const open = o.active.reduce((s, a) => s + (a.enabled ? a.open : 0), 0);
+  // The same count as "Fra ansøgning til bolig": sent by the agent, or any answer you recorded.
+  const applied = appliedListings(o), auto = applied.filter((l) => l.outcome === "submitted").length;
   const primary = [
-    [(t.submitted || 0) + (t.status_applied_manually || 0), "Søgt", `${t.submitted || 0} automatisk · ${t.status_applied_manually || 0} manuelt`],
+    [applied.length, "Søgt", `${auto} automatisk · ${applied.length - auto} selv`],
     [t.dry_run || 0, "Ville søge", "prøvekørsel"],
     [t.manual || 0, "Søg selv", "kun push"],
     [t.status_viewing || 0, "Fremvisninger", null],
@@ -293,7 +295,10 @@ function renderViewings(o) {
   const rows = o.viewings || [];
   $("viewings").replaceChildren(rows.length
     ? el("table", {}, ...rows.map((v) => el("tr", {},
-        el("td", { class: "nowrap" }, new Date(v.viewing_at).toLocaleString(LOCALE, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })),
+        el("td", { class: "nowrap" }, el("span", { class: "date-chip" },
+          el("span", { class: "d" }, String(new Date(v.viewing_at).getDate())),
+          el("span", { class: "m" }, new Date(v.viewing_at).toLocaleString(LOCALE, { month: "short" }).replace(".", ""))),
+          el("span", { class: "when-t" }, new Date(v.viewing_at).toLocaleString(LOCALE, { weekday: "long", hour: "2-digit", minute: "2-digit" }))),
         el("td", { translate: "no" }, v.url ? el("a", { href: v.url, target: "_blank", rel: "noopener" }, v.address || v.title || v.listing_id) : v.listing_id),
         el("td", { class: "muted hide-sm", translate: "no" }, v.source),
         el("td", {}, v.status === "sent" ? el("span", { class: "badge ok" }, "booket") : el("span", { class: "badge warn" }, "sendes")),
@@ -314,43 +319,159 @@ function chartState(id, hasData, label) {
   return hasData;
 }
 
+/** Shared look for every chart: the page's font, hairline grid on the value axis only, no axis lines,
+ *  thin bars with a rounded data end, a quiet tooltip, and the legend in HTML beside the chart. */
+const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+const merge = (a, b) => { for (const [k, v] of Object.entries(b)) a[k] = isObj(v) && isObj(a[k]) ? merge(a[k], v) : v; return a; };
 function chart(id, config) {
   if (!window.Chart) return;
   state.charts[id]?.destroy();
-  const color = css("--muted"), grid = css("--line");
-  config.options = Object.assign({ responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color } } },
-    scales: { x: { ticks: { color }, grid: { color: grid }, stacked: config.stacked }, y: { ticks: { color, precision: 0 }, grid: { color: grid }, stacked: config.stacked, beginAtZero: true } } }, config.options || {});
+  const muted = css("--muted"), text = css("--text"), panel = css("--panel");
+  Chart.defaults.font.family = css("--font");
+  Chart.defaults.font.size = 12;
+  Chart.defaults.color = muted;
+  const stacked = !!config.stacked, horizontal = config.options?.indexAxis === "y";
   delete config.stacked;
+  const valueAxis = { beginAtZero: true, stacked, border: { display: false }, grid: { color: css("--line-soft"), drawTicks: false },
+    ticks: { color: muted, precision: 0, padding: 8, maxTicksLimit: 5 } };
+  const categoryAxis = { stacked, border: { display: false }, grid: { display: false }, ticks: { color: muted, padding: 6 } };
+  const base = {
+    responsive: true, maintainAspectRatio: false,
+    animation: matchMedia("(prefers-reduced-motion: reduce)").matches ? false : { duration: 350 },
+    layout: { padding: { top: 6, right: 4 } },
+    interaction: { mode: "index", intersect: false, axis: horizontal ? "y" : "x" },
+    plugins: {
+      legend: { display: false },
+      tooltip: { backgroundColor: panel, titleColor: text, bodyColor: text, borderColor: css("--line"), borderWidth: 1, padding: 10, cornerRadius: 10,
+        usePointStyle: true, boxWidth: 8, boxHeight: 8, boxPadding: 4, titleFont: { weight: "650" }, caretSize: 0,
+        filter: (item) => item.raw !== 0 },
+    },
+    scales: horizontal ? { x: valueAxis, y: categoryAxis } : { x: categoryAxis, y: valueAxis },
+  };
+  config.options = merge(base, config.options || {});
   config.data.labels = (config.data.labels || []).map((x) => tr(String(x)));
-  for (const d of config.data.datasets || []) d.label = tr(d.label);
+  for (const d of config.data.datasets || []) {
+    d.label = tr(d.label);
+    if ((d.type || config.type) === "bar") {
+      // A 2px gap in the surface colour between stacked parts; the rounded end only away from the baseline.
+      Object.assign(d, { maxBarThickness: horizontal ? 18 : 24, borderRadius: 4, borderSkipped: "start", borderColor: panel,
+        borderWidth: stacked ? (horizontal ? { right: 2 } : { top: 2 }) : 0, pointStyle: "circle" }, d);
+    }
+  }
   state.charts[id] = new Chart($(id), config);
 }
+/** A legend in HTML: a dot in the series colour, the name and its total in text colours. */
+function chartLegend(id, items) {
+  $(id).replaceChildren(...items.map(([label, colour, n]) => el("span", { class: "key" },
+    el("span", { class: "swatch", style: `background:${colour}`, "aria-hidden": "true" }), label, n !== undefined ? el("span", { class: "muted" }, String(n)) : null)));
+}
 
-const PALETTE = ["--ok", "--accent", "--warn", "--muted", "--bad"];
+// The results, bottom of the stack first: what the agent did is solid colour, "skipped" a quiet grey on top.
+const BUCKET_STYLE = { submitted: "--ok", dry_run: "--accent", manual: "--warn", errors: "--bad", skipped: null };
+const STACK_ORDER = ["submitted", "dry_run", "manual", "errors", "skipped"];
+const bucketColour = (b) => BUCKET_STYLE[b] ? css(BUCKET_STYLE[b]) : `color-mix(in srgb, ${css("--muted")} 28%, ${css("--panel")})`;
+// Chart.js cannot read color-mix(); resolve it to rgb once through the browser.
+function resolveColour(c) {
+  if (!c.startsWith("color-mix")) return c;
+  const probe = el("span", { style: `color:${c};display:none` });
+  document.body.append(probe);
+  const rgb = getComputedStyle(probe).color;
+  probe.remove();
+  return rgb;
+}
+
+/** Vertical rule at the score threshold, with its label: everything right of it is applied to. */
+const thresholdLine = (minScore) => ({
+  id: "threshold",
+  afterDatasetsDraw(c) {
+    const x = c.scales.x, area = c.chartArea, i = Math.floor(minScore / 10);
+    if (i <= 0 || i > 9) return;
+    const px = (x.getPixelForValue(i - 1) + x.getPixelForValue(i)) / 2;
+    const g = c.ctx;
+    g.save();
+    g.strokeStyle = css("--text"); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(px, area.top + 14); g.lineTo(px, area.bottom); g.stroke();
+    g.fillStyle = css("--text"); g.font = `600 12px ${css("--font")}`; g.textAlign = "left";
+    g.fillText(tr(`Din grænse ${minScore}`), px + 6, area.top + 10);
+    g.restore();
+  },
+});
 
 function renderCharts(o) {
-  const weeks = [...new Set([...o.weekly.map((r) => r.week), ...o.rejected_weekly.map((r) => r.week)])].sort();
+  const name = Object.fromEntries(o.active.map((a) => [a.source, a.landlord]));
+  const label = Object.fromEntries(BUCKETS);
+  const weeks = [...new Set(o.weekly.map((r) => r.week))].sort();
   const series = (bucket) => weeks.map((w) => o.weekly.find((r) => r.week === w && r.bucket === bucket)?.n || 0);
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  const totals = Object.fromEntries(STACK_ORDER.map((b) => [b, sum(series(b))]));
+  const shown = STACK_ORDER.filter((b) => totals[b] > 0 || b === "submitted");
+  $("weekly-sub").textContent = weeks.length ? tr(`De seneste ${weeks.length} uger: ${totals.submitted} søgt, ${sum(Object.values(totals))} nye boliger i alt.`) : "";
+  chartLegend("weekly-legend", shown.map((b) => [tr(label[b]), resolveColour(bucketColour(b)), totals[b]]));
   if (chartState("chart-weekly", weeks.length > 0, `Boliger pr. uge de seneste ${weeks.length} uger, fordelt på resultat.`)) chart("chart-weekly", {
     type: "bar", stacked: true,
-    data: { labels: weekLabels(weeks), datasets: [
-      ...BUCKETS.map(([b, label], i) => ({ label, data: series(b), backgroundColor: css(PALETTE[i]), stack: "a" })),
-      { type: "line", label: "Afslag fra udlejer", data: weeks.map((w) => o.rejected_weekly.find((r) => r.week === w)?.n || 0), borderColor: css("--bad"), backgroundColor: css("--bad") },
-    ] },
+    data: { labels: weekLabels(weeks), datasets: shown.map((b) => ({ label: label[b], data: series(b), backgroundColor: resolveColour(bucketColour(b)) })) },
+    // On a phone only the week number fits under each bar.
+    options: { scales: { x: { ticks: { maxRotation: 0, autoSkip: true, autoSkipPadding: 8,
+      callback(v) { const t = this.getLabelForValue(v); return innerWidth < 560 ? t.replace(/\D+/g, "") : t; } } } } },
   });
+
+  const minScore = state.settings?.profile?.value?.search?.min_score ?? 70;
   const bins = Array.from({ length: 10 }, (_, i) => o.scores.find((s) => s.bin === i)?.n || 0);
-  if (chartState("chart-scores", bins.some(Boolean), `Score-fordeling for ${bins.reduce((a, b) => a + b, 0)} vurderede boliger.`)) chart("chart-scores", { type: "bar", data: { labels: bins.map((_, i) => `${i * 10}–${i * 10 + 9}`), datasets: [{ label: "Boliger", data: bins, backgroundColor: css("--accent") }] }, options: { plugins: { legend: { display: false } } } });
+  const scored = sum(bins), over = sum(bins.filter((_, i) => i * 10 >= minScore));
+  $("scores-sub").textContent = scored ? tr(`${over} af ${scored} vurderede boliger nåede din grænse på ${minScore}.`) : "";
+  if (chartState("chart-scores", scored > 0, `Score-fordeling for ${scored} vurderede boliger.`)) chart("chart-scores", {
+    type: "bar",
+    data: { labels: bins.map((_, i) => `${i * 10}–${i * 10 + 9}`), datasets: [{ label: "Boliger", data: bins,
+      backgroundColor: bins.map((_, i) => (i * 10 >= minScore ? css("--accent") : resolveColour(`color-mix(in srgb, ${css("--muted")} 35%, ${css("--panel")})`))) }] },
+    options: { interaction: { mode: "nearest", intersect: true }, scales: { x: { ticks: { maxRotation: 0, autoSkip: true, autoSkipPadding: 6 } } } },
+    plugins: [thresholdLine(minScore)],
+  });
 
   const secs = o.timing.map((t) => t.seconds).sort((a, b) => a - b);
   const median = secs.length ? secs[Math.floor(secs.length / 2)] : null;
   const edges = [30, 60, 120, 180, 300, 600, Infinity];
   const labels = ["< 30 s", "30–60 s", "1–2 min", "2–3 min", "3–5 min", "5–10 min", "> 10 min"];
   const counts = edges.map((e, i) => secs.filter((s) => s < e && (i === 0 || s >= edges[i - 1])).length);
-  if (chartState("chart-timing", secs.length > 0, median === null ? "Ingen målinger endnu." : `Median ${Math.round(median)} sek. over ${secs.length} kørsler.`)) chart("chart-timing", { type: "bar", data: { labels, datasets: [{ label: "Kørsler", data: counts, backgroundColor: css("--ok") }] }, options: { plugins: { legend: { display: false } } } });
-  $("timing-summary").textContent = tr(median === null ? "Ingen målinger endnu." : `Median ${Math.round(median)} sek. over ${secs.length} kørsler.`);
+  $("timing-hero").replaceChildren(...(median === null ? [] : [el("span", { class: "n" }, median < 120 ? `${Math.round(median)} sek.` : `${(median / 60).toFixed(1).replace(".", ",")} min.`),
+    el("span", { class: "l" }, "median fra ny bolig til ansøgning eller push")]));
+  $("timing-sub").textContent = tr(median === null ? "Ingen målinger endnu." : `Målt over ${secs.length} kørsler.`);
+  if (chartState("chart-timing", secs.length > 0, median === null ? "Ingen målinger endnu." : `Median ${Math.round(median)} sek. over ${secs.length} kørsler.`)) chart("chart-timing", {
+    type: "bar", data: { labels, datasets: [{ label: "Kørsler", data: counts, backgroundColor: css("--accent") }] },
+    options: { interaction: { mode: "nearest", intersect: true }, scales: { x: { ticks: { maxRotation: 0, autoSkip: true, autoSkipPadding: 4 } } } },
+  });
 
-  const sources = [...new Set(o.by_source.map((r) => r.source))].sort();
-  if (chartState("chart-sources", sources.length > 0, `Resultater pr. hjemmeside for ${sources.length} hjemmesider.`)) chart("chart-sources", { type: "bar", stacked: true, data: { labels: sources, datasets: BUCKETS.map(([b, label], i) => ({ label, data: sources.map((s) => o.by_source.find((r) => r.source === s && r.bucket === b)?.n || 0), backgroundColor: css(PALETTE[i]) })) } });
+  const sources = [...new Set(o.by_source.map((r) => r.source))];
+  const per = (s, b) => o.by_source.find((r) => r.source === s && r.bucket === b)?.n || 0;
+  sources.sort((a, b) => sum(STACK_ORDER.map((x) => per(b, x))) - sum(STACK_ORDER.map((x) => per(a, x))));
+  const srcShown = STACK_ORDER.filter((b) => sources.some((s) => per(s, b) > 0));
+  chartLegend("sources-legend", srcShown.map((b) => [tr(label[b]), resolveColour(bucketColour(b))]));
+  $("sources-box").style.height = `${Math.max(140, sources.length * 40 + 40)}px`;
+  if (chartState("chart-sources", sources.length > 0, `Resultater pr. hjemmeside for ${sources.length} hjemmesider.`)) chart("chart-sources", {
+    type: "bar", stacked: true,
+    data: { labels: sources.map((s) => name[s] || s), datasets: srcShown.map((b) => ({ label: label[b], data: sources.map((s) => per(s, b)), backgroundColor: resolveColour(bucketColour(b)) })) },
+    options: { indexAxis: "y", scales: { y: { ticks: { color: css("--text"), font: { size: 13 } } } } },
+  });
+}
+
+/** From application to home: applied, answered, viewing, offer. Plain HTML bars, the steps in one blue. */
+const appliedListings = (o) => o.listings.filter((l) => l.outcome === "submitted" || l.landlord_status);
+function renderFunnel(o) {
+  const applied = appliedListings(o);
+  const has = (...st) => applied.filter((l) => st.includes(l.landlord_status)).length;
+  const steps = [["Søgt", applied.length], ["Fik svar", has("viewing", "offer", "rejected", "declined")],
+    ["Fremvisning", has("viewing", "offer", "declined")], ["Tilbud", has("offer", "declined")]];
+  const first = steps[0][1];
+  $("funnel-sub").textContent = first ? tr("Bygger på de svar, du registrerer på boligerne.") : "";
+  if (!first) {
+    $("funnel").replaceChildren(el("p", { class: "muted", style: "margin:0" }, "Ingen ansøgninger endnu. Når agenten har søgt, kan du følge dem herfra til et tilbud."));
+    return;
+  }
+  const shade = [100, 78, 58, 40];
+  $("funnel").replaceChildren(el("ol", { class: "funnel" }, ...steps.map(([label, n], i) => el("li", {},
+    el("span", { class: "f-label" }, label),
+    el("span", { class: "f-track" }, el("span", { class: "f-bar", style: `width:${Math.max(n ? 2 : 0, (n / first) * 100)}%;background:color-mix(in srgb, var(--accent) ${shade[i]}%, var(--panel))` })),
+    el("span", { class: "f-n" }, String(n)),
+    el("span", { class: "f-pct muted" }, i ? `${Math.round((n / first) * 100)} %` : "")))));
 }
 
 function outcomeBadge(outcome) {
@@ -366,7 +487,8 @@ function renderReplies(o) {
     const answered = n(["viewing", "offer", "rejected", "declined"]);
     return el("tr", {}, el("td", { translate: "no" }, name), el("td", { class: "num" }, String(rows.length)),
       el("td", { class: "num" }, String(n(["viewing", "offer", "declined"]))), el("td", { class: "num" }, String(n(["rejected"]))),
-      el("td", { class: "num" }, String(rows.length - answered)), el("td", { class: "num" }, rows.length ? `${Math.round((answered / rows.length) * 100)} %` : "–"));
+      el("td", { class: "num" }, String(rows.length - answered)), el("td", { class: "num" }, rows.length ? el("span", { class: "rate" }, el("span", { class: "meter", "aria-hidden": "true" },
+        el("span", { style: `width:${Math.round((answered / rows.length) * 100)}%` })), `${Math.round((answered / rows.length) * 100)} %`) : "–"));
   };
   const table = (title, key) => {
     const groups = {};
@@ -2678,7 +2800,7 @@ async function load() {
   $("enabled").checked = o.enabled;
   $("enabled-label").textContent = tr(o.enabled ? "Aktiv" : "Slået fra");
   renderStatus(o); renderNeeds(o); renderFeed(); renderBoard(o);
-  renderKpis(o); renderViewings(o); renderEvents(o); renderReplies(o);
+  renderKpis(o); renderViewings(o); renderEvents(o); renderReplies(o); renderFunnel(o);
   if (!$("apps-insights").hidden && !$("tab-applications").hidden) {
     if (window.Chart) renderCharts(o); else window.addEventListener("load", () => renderCharts(o), { once: true });
   }
