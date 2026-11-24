@@ -31,6 +31,13 @@ describe("reading prices from a listing page (same as agent/detail.py)", () => {
   ])("%s", async (name, page, rent, utilities) => {
     expect(await readPrices(page, cfg(name))).toMatchObject({ rent, utilities });
   });
+
+  it("adds Heimstaden's heating and water aconto together", async () => {
+    const water = '<label style="flex-grow: 1;">A/C vand (pr. md.)</label>';
+    expect(heimPage).toContain(water);
+    const split = heimPage.replace(water, `<label>A/C varme (pr. md.)</label><span>700,00 kr.</span></div><div>${water}`);
+    expect(await readPrices(split, cfg("heimstaden"))).toMatchObject({ rent: 13350, utilities: 1350, total_rent: 14700 });
+  });
 });
 
 describe("filling in prices for the map", () => {

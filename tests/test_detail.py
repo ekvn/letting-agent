@@ -79,6 +79,17 @@ def test_text_regex_detail(name, expected):
     assert "Staff Member" not in detail["description"]
 
 
+def test_heimstaden_adds_heating_and_water():
+    """Many Heimstaden homes list aconto in two lines (heating and water); both count."""
+    one = '<div style="display: flex;">\n\t\t\t\t\t\t\t\t<label style="flex-grow: 1;">A/C vand (pr. md.)</label>'
+    two = ('<div style="display: flex;"><label style="flex-grow: 1;">A/C varme (pr. md.)</label><span>700,00 kr.</span></div>\n'
+           + one)
+    html = page("heimstaden/listing.html")
+    assert one in html
+    detail = parse_detail(html.replace(one, two), load_source("heimstaden")["detail"])
+    assert (detail["rent"], detail["utilities"]) == (13350, 650 + 700)
+
+
 def test_parse_number():
     from agent.detail import parse_number
 
