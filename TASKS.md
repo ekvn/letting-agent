@@ -87,6 +87,9 @@ Everything that used to live in `config/*.yaml`, `config/sources/*.yaml` and sec
 - [x] Notifications: quiet hours, a choice of the agent's optional pushes, connect the phone and a test message.
 - [x] Price check (2026-11-24): rent per m² against the area's median, on the cards, in the sheet, on the map and in the "New listing" push.
 - [ ] Price check in the agent's own pushes (Match, Sent) and a price overview per area under Insights.
+- [x] "Ready to apply?" (2026-11-24): one checklist for automatic applying (switches, Send for real, applicant, text and character limits, score and daily limit), shown in the status line.
+- [ ] Approve with one tap in the dashboard: listings the agent would have applied to, in "Needs you" with a preview of what is sent.
+- [ ] Why didn't the agent apply? A weekly funnel from new listings to sent, with the requirement that rules out the most.
 - [x] Send with one tap from a push or the dashboard (signed, expiring link; every safety check still applies).
 - [x] "What you missed", viewings in the calendar (.ics), response rate per website and text, "I have found a home".
 - [ ] More sites per country: JSON adapters for JavaScript sites (Heimstaden SE/NO, Lumo, Vonovia/Deutsche Wohnen), POST search in `discover` (Vesteda), a Vonovia contact flow.

@@ -412,7 +412,13 @@ function renderStatus(o) {
   const minutes = o.last_check ? (Date.now() - Date.parse(o.last_check)) / 60_000 : Infinity;
   const healthy = o.enabled && minutes < 10 && !broken;
   const live = sendingSources(o).length;
-  const sending = !o.enabled ? "Agenten er slået fra" : sendsForReal(o) ? `Søger automatisk på ${plural(live, "hjemmeside", "hjemmesider")}` : "Prøvekørsel: intet sendes";
+  const items = readiness(o), missing = blocking(items);
+  const ready = items && !missing.length;
+  // With the checklist known: "Klar …" or "Mangler 2 ting …"; before the settings are loaded, the switches alone.
+  const sending = !o.enabled ? "Agenten er slået fra"
+    : items && missing.length && !(missing.length === 1 && missing[0].key === "dry") ? `Mangler ${plural(missing.length, "ting", "ting")} før automatisk søgning`
+    : o.dry_run || o.force_dry_run ? (items ? "Prøvekørsel: alt er klar, men intet sendes" : "Prøvekørsel: intet sendes")
+    : sendsForReal(o) ? `${ready ? "Klar: s" : "S"}øger automatisk på ${plural(live, "hjemmeside", "hjemmesider")}` : "Prøvekørsel: intet sendes";
   const checked = !o.enabled ? "Tjekker ikke" : o.last_check ? `Tjekket ${ago(o.last_check)}` : "Ikke tjekket endnu";
   $("status").replaceChildren(el("button", { class: "status", type: "button", "data-ro-ok": true, onclick: openSendingSheet, "aria-haspopup": "dialog" },
     el("span", { class: "part" }, el("span", { class: `dot ${healthy ? "ok" : o.enabled ? "warn" : ""}`, "aria-hidden": "true" }),
@@ -420,41 +426,108 @@ function renderStatus(o) {
     el("span", { class: "sep", "aria-hidden": "true" }, "·"),
     el("span", { class: "part" }, icon("clock"), checked),
     el("span", { class: "sep", "aria-hidden": "true" }, "·"),
-    el("span", { class: "part" }, icon("shield"), sending),
-    el("span", { class: "more" }, "Sådan sender agenten ›")));
+    el("span", { class: `part ${items && missing.length ? "needs-fix" : ""}` }, icon("shield"), sending),
+    el("span", { class: "more" }, "Klar til at søge? ›")));
 }
 
-/** The one place that explains (and changes) whether applications really go out. */
+/**
+ * Is the agent ready to apply by itself? Everything it needs, from the switches to the text, in one list.
+ * Each item: ok true (✓), false (✗, blocks applying), or null (cannot be seen here, e.g. a GitHub secret).
+ * `info` items never block. Computed from data the dashboard already has.
+ */
+function readiness(o) {
+  if (!state.settings) return null;
+  const prof = currentProfile(), sources = currentSources().filter((s) => s.enabled !== false);
+  const limits = prof.limits || {};
+  const live = new Set(limits.live_sources || []);
+  const auto = sources.filter((s) => s.submit?.mode === "http" && !submitProblem(s));
+  const manual = sources.filter((s) => !auto.includes(s));
+  const sending = auto.filter((s) => live.has(s.name));
+  const a = prof.applicant;
+  const missingApplicant = a ? [["name", "navn"], ["email", "e-mail"], ["phone", "telefon"]].filter(([k]) => !String(a[k] || "").trim()).map(([, t]) => t) : null;
+  const templates = templatesFrom(state.settings.message?.value);
+  const placeholders = [...new Set(templates.flatMap((t) => t.text.match(/\[[^\]\n]{1,40}\]/g) || []))];
+  const rules = prof.message_rules || [];
+  const sample = (src) => (state.overview?.listings || []).find((l) => l.source === src.name)
+    || { address: "Eksempelvej 12, 2. th.", city: "København Ø", available_from: "2027-01-01", source: src.name };
+  const tooLong = sending.filter((src) => src.submit?.max_message_length).filter((src) => {
+    const t = templates.find((x) => rules.some((r) => r.template === x.name && r.sources?.includes(src.name))) || templates[0];
+    return t && renderPreview(t.text, { ...sample(src), landlord: src.landlord }).length > src.submit.max_message_length;
+  });
+  const today = new Date().toDateString();
+  const used = (o.listings || []).filter((l) => l.submitted_at && new Date(l.submitted_at).toDateString() === today).length;
+  const perDay = limits.max_submissions_per_day ?? 5;
+  const minScore = prof.search?.min_score ?? 70; // agent/run.py's default
+  const name = (s) => s.landlord || s.name;
+  const why = (s) => s.submit?.reason || submitProblem(s) || "sender ikke selv";
+  return [
+    { key: "active", ok: o.enabled, title: "Agenten er aktiv",
+      text: o.enabled ? "Kontakten Aktiv øverst er slået til." : "Kontakten Aktiv øverst er slået fra. Intet tjekkes, og intet sendes." },
+    { key: "dry", ok: !o.dry_run && !o.force_dry_run, title: "Prøvekørsel er slået fra",
+      text: o.force_dry_run ? "FORCE_DRY_RUN er sat på Workeren, så intet sendes, uanset hvad der står her."
+        : o.dry_run ? "Agenten forbereder ansøgningen og viser den i en push, men sender ikke." : "Agenten må sende rigtige ansøgninger." },
+    { key: "sites", ok: sending.length > 0, title: "Hjemmesider, der sender selv",
+      text: sending.length ? `Sender for alvor til ${sending.map(name).join(", ")}.` : auto.length ? "Ingen hjemmeside har “Send for alvor”. Vælg dem herunder." : "Ingen af dine hjemmesider kan sende selv. Du får en push og søger selv.",
+      auto, live, manual: manual.map((s) => `${name(s)}: ${why(s).replace(/\.$/, "")}`) },
+    { key: "applicant", ok: missingApplicant === null ? null : missingApplicant.length === 0, title: "Ansøger er udfyldt", fix: "settings/applicant",
+      text: missingApplicant === null ? "Ikke udfyldt i dashboardet. Agenten bruger din GitHub-secret, hvis den findes."
+        : missingApplicant.length ? `Mangler: ${missingApplicant.join(", ")}.` : "Navn, e-mail og telefon er udfyldt." },
+    { key: "text", ok: !templates.length ? null : !placeholders.length && !tooLong.length, title: "Ansøgningsteksten er klar", fix: "settings/message",
+      text: !templates.length ? "Ikke skrevet i dashboardet. Agenten bruger din GitHub-secret, hvis den findes; eksempelteksten sendes aldrig."
+        : placeholders.length ? `Teksten har stadig pladsholdere: ${placeholders.join(", ")}.`
+        : tooLong.length ? `For lang til ${tooLong.map((s) => `${name(s)} (maks. ${s.submit.max_message_length} tegn)`).join(", ")}.`
+        : templates.length === 1 ? "Din tekst er klar." : `Dine ${templates.length} tekster er klar.` },
+    { key: "score", info: true, ok: true, title: "Scoregrænse", fix: "criteria",
+      text: `Søger, når LLM'en giver ${minScore} eller mere.` },
+    { key: "daily", info: true, ok: used < perDay, title: "Dagsgrænse", fix: "criteria",
+      text: used >= perDay ? `${used} af ${perDay} brugt i dag. Resten af dagen får du en push i stedet.` : `${used} af ${perDay} brugt i dag.` },
+  ];
+}
+const blocking = (items) => (items || []).filter((x) => !x.info && x.ok === false);
+
+/** The one place that explains (and changes) whether applications really go out: the readiness checklist. */
 function openSendingSheet() {
   const o = state.overview;
   if (!o) return;
-  const prof = state.settings ? currentProfile() : null;
-  const sources = state.settings ? currentSources() : [];
-  const auto = sources.filter((s) => s.submit?.mode === "http" && !submitProblem(s));
-  const live = new Set(prof?.limits?.live_sources || []);
-  const layer = (ok, title, text, control) => el("li", {}, el("span", { class: `n ${ok ? "ok" : "off"}`, "aria-hidden": "true" }, ok ? "✓" : "–"),
-    el("div", {}, el("strong", {}, title), el("div", { class: "muted" }, text), control || null));
+  const items = readiness(o);
+  if (!items) { toast("Indstillingerne hentes stadig. Prøv igen om et øjeblik."); return; }
+  const edit = !READONLY;
   const dryBox = el("label", { class: "check", style: "margin-top:6px" }, el("input", { type: "checkbox", checked: o.dry_run, onchange: async (e) => {
     e.target.checked = o.dry_run;
     if (await setDryRun(!o.dry_run)) openSendingSheet();
   } }), "Prøvekørsel for alle (intet sendes)");
-  const siteList = auto.length ? el("div", { style: "margin-top:6px" }, ...auto.map((src) => el("label", { class: "check" },
-    el("input", { type: "checkbox", checked: live.has(src.name), onchange: async (e) => {
-      e.target.checked = live.has(src.name);
-      if (await setLiveSource(src, !live.has(src.name))) openSendingSheet();
-    } }), el("span", { translate: "no" }, src.landlord || src.name))))
-    : el("p", { class: "muted small" }, "Ingen af dine hjemmesider kan sende selv. Agenten sender en push, og du søger selv.");
-  const result = sendsForReal(o)
-    ? `Lige nu søger agenten automatisk på ${plural(sendingSources(o).length, "hjemmeside", "hjemmesider")}. Andre steder får du en push og søger selv.`
-    : "Lige nu sendes der ingen ansøgninger. Du får en push, når agenten ville have søgt, og søger selv.";
-  openSheet("Sådan sender agenten", [
-    el("p", { style: "margin:0" }, "En ansøgning sendes kun, når alt nedenfor er slået til. Ellers får du en push og søger selv."),
-    el("ol", { class: "layers" },
-      layer(o.enabled, "Agenten er aktiv", o.enabled ? "Kontakten Aktiv øverst er slået til." : "Kontakten Aktiv øverst er slået fra. Intet tjekkes, og intet sendes."),
-      layer(!o.dry_run, "Prøvekørsel er slået fra", o.dry_run ? "Agenten forbereder ansøgningen og viser den i en push, men sender ikke." : "Agenten må sende rigtige ansøgninger.", READONLY || !prof ? null : dryBox),
-      layer(live.size > 0, "Send for alvor pr. hjemmeside", "Kun hjemmesider, du har valgt her, får rigtige ansøgninger. Agenten læser annoncesiden før hver afsendelse og stopper med en push ved captcha eller en ændret formular.", READONLY || !prof ? null : siteList),
-      o.force_dry_run ? layer(false, "Låst af Workeren", "FORCE_DRY_RUN er sat på Workeren, så intet sendes, uanset hvad der står her.") : null),
-    el("p", { class: "notice", style: "margin:0" }, result),
+  const activeBox = el("label", { class: "check", style: "margin-top:6px" }, el("input", { type: "checkbox", checked: o.enabled, onchange: async (e) => {
+    e.target.checked = o.enabled;
+    $("enabled").click();
+    setTimeout(openSendingSheet, 400);
+  } }), "Aktiv");
+  const sites = items.find((x) => x.key === "sites");
+  const siteList = el("div", { style: "margin-top:6px" },
+    sites.auto.length ? el("div", { class: "small muted" }, "Send for alvor:") : null,
+    ...sites.auto.map((src) => el("label", { class: "check" },
+      el("input", { type: "checkbox", checked: sites.live.has(src.name), disabled: !edit, onchange: async (e) => {
+        e.target.checked = sites.live.has(src.name);
+        if (await setLiveSource(src, !sites.live.has(src.name))) openSendingSheet();
+      } }), el("span", { translate: "no" }, src.landlord || src.name))),
+    sites.manual.length ? el("div", { class: "small muted", style: "margin-top:8px" }, "Kun push, du søger selv:") : null,
+    sites.manual.length ? el("ul", { class: "plain-list small muted", translate: "no", style: "gap:2px" }, ...sites.manual.map((m) => el("li", {}, m))) : null);
+  const fixBtn = (route) => el("button", { class: "btn small", type: "button", "data-ro-ok": true, onclick: () => { sheet.close(); showTab(route); } }, "Ret");
+  const mark = (x) => x.info ? "i" : x.ok === true ? "✓" : x.ok === false ? "✗" : "?";
+  const cls = (x) => x.info ? (x.ok ? "off" : "warn") : x.ok === true ? "ok" : x.ok === false ? "bad" : "warn";
+  const row = (x) => el("li", {}, el("span", { class: `n ${cls(x)}`, "aria-hidden": "true" }, mark(x)),
+    el("div", {}, el("div", { class: "row-head" }, el("strong", {}, x.title), x.fix && edit && x.ok !== true ? fixBtn(x.fix) : x.fix && x.info && edit ? fixBtn(x.fix) : null),
+      el("div", { class: "muted" }, x.text),
+      x.key === "active" && edit ? activeBox : x.key === "dry" && edit && !o.force_dry_run ? dryBox : x.key === "sites" && (sites.auto.length || sites.manual.length) ? siteList : null));
+  const missing = blocking(items);
+  const summary = missing.length
+    ? `Agenten søger ikke automatisk endnu. ${missing.length === 1 ? "Ét punkt mangler" : `${missing.length} punkter mangler`}; indtil da får du en push og søger selv.`
+    : `Klar. Agenten søger automatisk på ${plural(items.find((x) => x.key === "sites").auto.filter((s) => sites.live.has(s.name)).length, "hjemmeside", "hjemmesider")}. Andre steder får du en push og søger selv.`;
+  openSheet("Klar til at søge?", [
+    el("p", { class: `notice ${missing.length ? "" : "good"}`, style: "margin:0" }, summary),
+    el("ol", { class: "layers" }, ...items.filter((x) => !x.info).map(row)),
+    el("h3", { class: "sheet-h", style: "margin:0" }, "Grænser"),
+    el("ol", { class: "layers" }, ...items.filter((x) => x.info).map(row)),
+    el("p", { class: "muted small", style: "margin:0" }, "Før hver afsendelse læser agenten annoncesiden igen og stopper med en push ved captcha eller en ændret formular."),
   ], [el("button", { class: "btn", type: "button", "data-ro-ok": true, onclick: () => sheet.close() }, "Luk")]);
 }
 
@@ -1899,7 +1972,7 @@ function renderSources() {
       el("label", { class: "check" }, el("input", { type: "checkbox", checked: dryRun, onchange: async (ev) => {
         const on = ev.target.checked; ev.target.checked = !on; await setDryRun(on);
       } }), "Prøvekørsel for alle (intet sendes)"),
-      el("button", { class: "btn", type: "button", "data-ro-ok": true, onclick: openSendingSheet }, "Sådan sender agenten"),
+      el("button", { class: "btn", type: "button", "data-ro-ok": true, onclick: openSendingSheet }, "Klar til at søge?"),
       el("button", { class: "btn", onclick: openCatalog }, "Vælg fra forslag"),
       el("button", { class: "btn primary", onclick: openAddSite }, "Tilføj hjemmeside")),
     errBox,
@@ -2583,6 +2656,7 @@ function wizSites() {
 async function loadSettings() {
   state.settings = await api("/settings");
   renderCriteria(); renderScoring(); renderNotify(); renderApplicant(); renderMessage(); renderSources();
+  if (state.overview) renderStatus(state.overview); // the status line's readiness needs the settings
 }
 
 async function load() {

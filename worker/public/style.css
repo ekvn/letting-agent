@@ -521,3 +521,11 @@ label > input, label > select, label > textarea { width: 100%; }
 .price-check { justify-self: start; font-size: 13px; font-weight: 550; color: var(--muted); }
 .price-check.under { color: var(--ok-text); }
 .price-check.over { color: var(--warn-text); }
+
+/* readiness checklist ("Klar til at søge?") */
+.layers .n.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad-text); }
+.layers .n.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn-text); }
+.layers .row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.notice.good { border-left-color: var(--ok); }
+.status .part.needs-fix { color: var(--warn-text); font-weight: 550; }
+.layers .plain-list li { display: block; }
