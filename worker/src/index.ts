@@ -8,7 +8,7 @@ import { push, pushOrQueue, retryPushes } from "./notify";
 import { isQuiet, matchingRules, newListingPush, quietPriority, type NotifyPrefs } from "./notifyRules";
 import { backfill, BACKFILL_CRON, saveSnapshot } from "./geo";
 import { pausedUntil, pauseFor, startPause } from "./backoff";
-import { checkRelays } from "./relay";
+import { checkRelays, kickRelays } from "./relay";
 import { DEFAULT_USER_AGENT } from "./useragent";
 import { priceCheck, priceLine, priceReference, type PriceReference } from "./price";
 import { SOURCES } from "./sources.generated";
@@ -218,7 +218,11 @@ export default {
           } catch (err) { console.error(`push retry failed: ${err}`); }
         }
         // Every 5 minutes: is GitHub still fetching the sites it fetches for us?
-        if (controller.cron === "*/5 * * * *") await checkRelays(env, all, now);
+        if (controller.cron === "*/5 * * * *") {
+          // Start GitHub's fetch for the sites that limit Cloudflare, then check that it keeps arriving.
+          try { await kickRelays(env, all, now); } catch (err) { console.error(`starting the GitHub fetch failed: ${err}`); }
+          await checkRelays(env, all, now);
+        }
       })(),
     );
   },

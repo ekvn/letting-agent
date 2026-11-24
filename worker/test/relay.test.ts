@@ -5,7 +5,7 @@ import heimstadenPage from "../../tests/fixtures/heimstaden/listing.html?raw";
 import { handleApi } from "../src/api";
 import { startPause } from "../src/backoff";
 import { sourcesForCron } from "../src/index";
-import { checkRelays } from "../src/relay";
+import { checkRelays, kickRelays, relayTimes } from "../src/relay";
 import { saveSnapshot } from "../src/geo";
 import { putSetting } from "../src/settings";
 import { CATALOG_SOURCES } from "../src/sources.generated";
@@ -95,5 +95,31 @@ describe("sites fetched via GitHub", () => {
     await read(pages[1].id, { "X-Relay-Status": "503", "X-Relay-Retry-After": "3600" }, "limited");
     expect(await env.STATE.get("backoff:heimstaden")).not.toBeNull();
     expect(await env.DB.prepare("SELECT 1 FROM page_facts WHERE id = ?1").bind(pages[1].id).first()).toBeNull();
+  });
+
+  it("is started by the Worker every 10 minutes, not more often, and not while paused or switched off", async () => {
+    const env2 = { ...e(), GITHUB_TOKEN: "t", GITHUB_REPO: "o/r" } as Env;
+    const calls: string[] = [];
+    const gh = (async (u: RequestInfo | URL) => { calls.push(String(u)); return new Response(null, { status: 204 }); }) as typeof fetch;
+    const sources = [heimstaden, cej];
+    const at = (min: number) => new Date(NOW.getTime() + min * 60_000);
+
+    expect(await kickRelays(env2, sources, at(0), gh)).toBe(true);
+    expect(calls).toEqual(["https://api.github.com/repos/o/r/actions/workflows/poll.yml/dispatches"]);
+    expect(await kickRelays(env2, sources, at(5), gh)).toBe(false); // started 5 minutes ago
+    // GitHub posted the page at minute 8: not due again until minute 17.
+    await env.DB.prepare("INSERT INTO heartbeat (cron, at) VALUES ('relay:heimstaden', ?1)").bind(at(8).toISOString()).run();
+    expect(await kickRelays(env2, sources, at(10), gh)).toBe(false);
+    expect(await kickRelays(env2, sources, at(20), gh)).toBe(true);
+    expect(calls).toHaveLength(2);
+    // The kick is not taken for a fetch: the dashboard's "fetched … ago" only counts real posts.
+    expect([...(await relayTimes(env2)).keys()]).toEqual(["heimstaden"]);
+
+    await startPause(env2, "heimstaden", 3600, at(30));
+    expect(await kickRelays(env2, sources, at(31), gh)).toBe(false);
+    await env.STATE.delete("backoff:heimstaden");
+    await env.STATE.put("ENABLED", "false");
+    expect(await kickRelays(env2, sources, at(40), gh)).toBe(false);
+    expect(calls).toHaveLength(2);
   });
 });
