@@ -9,11 +9,11 @@ import { isQuiet, matchingRules, newListingPush, quietPriority, type NotifyPrefs
 import { backfill, BACKFILL_CRON, saveSnapshot } from "./geo";
 import { pausedUntil, pauseFor, startPause } from "./backoff";
 import { checkRelays } from "./relay";
+import { DEFAULT_USER_AGENT } from "./useragent";
 import { SOURCES } from "./sources.generated";
 import { diff, epochDay, type SourceState } from "./state";
 import type { Env, Listing, SourceConfig } from "./types";
 
-export const DEFAULT_USER_AGENT = "bolig-agent/0.1 (low-volume personal rental watcher)";
 const FAILURE_ALERT_AT = 5; // consecutive failed runs (= minutes) before a push
 const FAILURE_REALERT_EVERY = 60;
 
@@ -156,7 +156,7 @@ export async function recordFailure(env: Env, source: SourceConfig, message: str
 }
 
 /** A source whose list page GitHub Actions fetches for the Worker (src/relay.ts). */
-export const viaGithub = (s: SourceConfig) => s.discover.via === "github";
+export function viaGithub(s: SourceConfig): boolean { return s.discover.via === "github"; }
 
 export function sourcesForCron(cron: string | undefined, sources = SOURCES): SourceConfig[] {
   const own = sources.filter((s) => !viaGithub(s));

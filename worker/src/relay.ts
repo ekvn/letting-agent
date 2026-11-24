@@ -1,5 +1,6 @@
 import { pausedUntil } from "./backoff";
-import { DEFAULT_USER_AGENT, recordFailure, runSource, viaGithub, type SourceResult } from "./index";
+import { recordFailure, runSource, viaGithub, type SourceResult } from "./index";
+import { DEFAULT_USER_AGENT } from "./useragent";
 import { loadSources } from "./settings";
 import type { Env, SourceConfig } from "./types";
 

@@ -1,5 +1,6 @@
 import { extractListings } from "./adapters";
 import { pausedUntil, pauseFor, startPause } from "./backoff";
+import { DEFAULT_USER_AGENT } from "./useragent";
 import { readPrices, type DetailConfig } from "./detail";
 import { getSetting, loadSources } from "./settings";
 import type { Env, Listing, SourceConfig } from "./types";
@@ -11,7 +12,6 @@ import type { Env, Listing, SourceConfig } from "./types";
  * once. Only listing addresses are sent, never anything about the user.
  */
 const NOMINATIM = "https://nominatim.openstreetmap.org";
-const DEFAULT_USER_AGENT = "bolig-agent/0.1 (low-volume personal rental watcher)";
 const PAUSE_MS = 1100;
 const NOT_FOUND_RETRY_DAYS = 30;
 /** How long a landlord's list page is reused for the map, so opening it often stays polite. */
