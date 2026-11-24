@@ -12,6 +12,7 @@
   <meta name="theme-color" content="#161a22" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Lejebolig">
+  <link rel="preload" href="/fonts/schibsted-grotesk-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"
           integrity="sha384-bs/nf9FbdNouRbMiFcrcZfLXYPKiPaGVGplVbv7dLGECccEXDW+S3zjqSKR5ZEaD"
@@ -23,6 +24,16 @@
   <a class="skip" href="#main">Spring til indhold</a>
   <header>
     <h1 class="brand"><img src="/favicon.svg" alt="" width="26" height="26"> Lejebolig agent</h1>
+    <nav id="tabs" role="tablist" aria-label="Sektioner">
+      <button role="tab" id="tabbtn-feed" data-tab="feed" aria-controls="tab-feed" aria-selected="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>Boliger</span></button>
+      <button role="tab" id="tabbtn-applications" data-tab="applications" aria-controls="tab-applications" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>Ansøgninger</span></button>
+      <button role="tab" id="tabbtn-criteria" data-tab="criteria" aria-controls="tab-criteria" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span>Kriterier</span></button>
+      <button role="tab" id="tabbtn-settings" data-tab="settings" aria-controls="tab-settings" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Indstillinger</span></button>
+    </nav>
     <div class="right">
       <label class="switch" title="Slår hele agenten til og fra: tjek af hjemmesider, ansøgninger og push">
         <input type="checkbox" id="enabled" role="switch"> <span id="enabled-label">Aktiv</span>
@@ -30,16 +41,6 @@
     </div>
   </header>
   <div class="banner" id="mode-banner" hidden></div>
-  <nav id="tabs" role="tablist" aria-label="Sektioner">
-    <button role="tab" id="tabbtn-feed" data-tab="feed" aria-controls="tab-feed" aria-selected="true">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>Boliger</span></button>
-    <button role="tab" id="tabbtn-applications" data-tab="applications" aria-controls="tab-applications" aria-selected="false" tabindex="-1">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>Ansøgninger</span></button>
-    <button role="tab" id="tabbtn-criteria" data-tab="criteria" aria-controls="tab-criteria" aria-selected="false" tabindex="-1">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span>Kriterier</span></button>
-    <button role="tab" id="tabbtn-settings" data-tab="settings" aria-controls="tab-settings" aria-selected="false" tabindex="-1">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Indstillinger</span></button>
-  </nav>
   <main id="main" tabindex="-1">
     <section id="tab-feed" role="tabpanel" aria-labelledby="tabbtn-feed">
       <div id="load-error" hidden></div>

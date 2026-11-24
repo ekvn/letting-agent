@@ -607,8 +607,11 @@ function listingCard(l) {
   const open = el("button", { type: "button", class: "open", "data-ro-ok": true, onclick: () => openListing(l), "aria-label": `${tr("Detaljer")}: ${l.title || l.address || l.id}` }, ph,
     el("div", { class: "body" }, el("div", { class: "price-row" }, priceNode(l), score),
       el("div", { class: "title", translate: "no" }, l.title || l.address || l.id),
-      el("div", { class: "meta", translate: "no" }, listingFacts(l)),
-      el("div", { class: "meta" }, l.available_from ? `Ledig fra ${displayDate(l.available_from)}` : `Opdaget ${ago(l.detected_at || l.updated_at)}`)));
+      el("div", { class: "where", translate: "no" },
+        l.zip || l.city ? el("span", { class: "plate" }, [l.zip, l.city].filter(Boolean).join(" ")) : null,
+        l.m2 ? el("span", { class: "size" }, `${l.m2} m²`) : null,
+        l.rooms ? el("span", { class: "size" }, `${l.rooms} ${tr("vær.")}`) : null),
+      el("div", { class: "when" }, l.available_from ? `Ledig fra ${displayDate(l.available_from)}` : `Opdaget ${ago(l.detected_at || l.updated_at)}`)));
   const act = NEEDS_YOU.includes(l.outcome) && !l.landlord_status ? el("a", { class: "btn small primary", href: l.url, target: "_blank", rel: "noopener" }, "Åbn annoncen") : null;
   const marks = READONLY ? null : el("div", { class: "marks" },
     el("button", { class: `btn small icon-btn${l.starred ? " on" : ""}`, type: "button", "aria-pressed": String(!!l.starred), title: l.starred ? "Fjern stjerne" : "Stjernemarkér",
@@ -650,19 +653,19 @@ async function openListing(l) {
   const timeline = el("ol", { class: "timeline" }, el("li", { class: "muted" }, "Henter forløbet…"));
   const wishBox = el("div", { hidden: true });
   const facts = [["Pris", l.total_rent ?? l.rent ? `${kr(l.total_rent ?? l.rent)} ${tr(l.total_rent != null ? "i alt pr. md." : "+ aconto pr. md.")}` : tr("ukendt")],
-    ["Størrelse", [l.m2 ? `${l.m2} m²` : null, l.rooms ? `${l.rooms} ${tr("vær.")}` : null].filter(Boolean).join(" · ") || "–"],
-    ["Område", [l.zip, l.city].filter(Boolean).join(" ") || "–"],
+    ["Størrelse", [l.m2 ? `${l.m2} m²` : null, l.rooms ? `${l.rooms} ${tr("vær.")}` : null].filter(Boolean).join(", ") || "–"],
+    ["Område", l.zip || l.city ? el("span", { class: "plate" }, [l.zip, l.city].filter(Boolean).join(" ")) : "–"],
     ["Ledig fra", l.available_from ? displayDate(l.available_from) : "–"],
     ["Opdaget", when(l.detected_at)], ["Hjemmeside", l.source]];
   openSheet(l.title || l.address || l.id, [
     l.image ? photo(l, "sheet-photo-box") : null,
     el("dl", { class: "kv" }, ...facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", { translate: k === "Pris" || k === "Størrelse" ? null : "no" }, v)])),
-    el("div", {}, el("h3", { class: "small muted", style: "margin:0 0 4px;text-transform:uppercase;letter-spacing:.04em" }, "Resultat"),
+    el("div", {}, el("h3", { class: "sheet-h" }, "Resultat"),
       el("div", { class: "actions" }, ...stateLine(l).slice(0, 1), l.score != null ? el("span", { class: "badge" }, `Score ${l.score}`) : null),
       l.reason ? el("p", { translate: "no", style: "margin:8px 0 0" }, l.reason) : null),
     wishBox,
     READONLY ? null : field("Udlejers svar", statusSelect(l)),
-    el("div", {}, el("h3", { class: "small muted", style: "margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em" }, "Forløb"), timeline),
+    el("div", {}, el("h3", { class: "sheet-h" }, "Forløb"), timeline),
   ], [el("a", { class: "btn primary", href: l.url, target: "_blank", rel: "noopener" }, icon("ext"), "Åbn annoncen"),
     canSendNow(l) ? el("button", { class: "btn", type: "button", onclick: () => sendNow(l) }, "Send ansøgning nu") : null,
     READONLY ? null : el("button", { class: "btn", type: "button", "aria-pressed": String(!!l.starred), onclick: () => { sheet.close(); markListing(l, { starred: !l.starred }); } }, l.starred ? "★ Fjern stjerne" : "☆ Stjernemarkér"),
@@ -686,7 +689,7 @@ async function openListing(l) {
     if (wishes) {
       const mark = { yes: ["✓", "Opfyldt"], no: ["✗", "Ikke opfyldt"], unknown: ["?", "Ukendt"] };
       wishBox.hidden = false;
-      wishBox.replaceChildren(el("h3", { class: "small muted", style: "margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em" }, "Dine ønsker"),
+      wishBox.replaceChildren(el("h3", { class: "sheet-h" }, "Dine ønsker"),
         el("ul", { class: "wish-results" }, ...wishes.map((w) => {
           const [sym, label] = mark[w.met] || mark.unknown;
           return el("li", { class: `w-${w.met}` }, el("span", { class: "tick", "aria-label": label, title: label }, sym),
