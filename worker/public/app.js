@@ -494,12 +494,13 @@ function openSendingSheet() {
   const edit = !READONLY;
   const dryBox = el("label", { class: "check", style: "margin-top:6px" }, el("input", { type: "checkbox", checked: o.dry_run, onchange: async (e) => {
     e.target.checked = o.dry_run;
-    if (await setDryRun(!o.dry_run)) openSendingSheet();
+    await setDryRun(!o.dry_run);
+    openSendingSheet(); // with the saved value, or back from the question if it was cancelled
   } }), "Prøvekørsel for alle (intet sendes)");
   const activeBox = el("label", { class: "check", style: "margin-top:6px" }, el("input", { type: "checkbox", checked: o.enabled, onchange: async (e) => {
     e.target.checked = o.enabled;
-    $("enabled").click();
-    setTimeout(openSendingSheet, 400);
+    await setEnabled(!o.enabled);
+    openSendingSheet(); // also after "Slå fra" was cancelled, since that question used the same sheet
   } }), "Aktiv");
   const sites = items.find((x) => x.key === "sites");
   const siteList = el("div", { style: "margin-top:6px" },
@@ -507,7 +508,8 @@ function openSendingSheet() {
     ...sites.auto.map((src) => el("label", { class: "check" },
       el("input", { type: "checkbox", checked: sites.live.has(src.name), disabled: !edit, onchange: async (e) => {
         e.target.checked = sites.live.has(src.name);
-        if (await setLiveSource(src, !sites.live.has(src.name))) openSendingSheet();
+        await setLiveSource(src, !sites.live.has(src.name));
+        openSendingSheet();
       } }), el("span", { translate: "no" }, src.landlord || src.name))),
     sites.manual.length ? el("div", { class: "small muted", style: "margin-top:8px" }, "Kun push, du søger selv:") : null,
     sites.manual.length ? el("ul", { class: "plain-list small muted", translate: "no", style: "gap:2px" }, ...sites.manual.map((m) => el("li", {}, m))) : null);
@@ -858,19 +860,21 @@ function renderBoard(o) {
   }));
 }
 
-$("enabled").addEventListener("change", async (ev) => {
-  const enabled = ev.target.checked;
-  if (MODE === "live" && !enabled) {
-    ev.target.checked = true;
-    if (!(await ask("Slå Lejebolig agent fra? Agenten holder op med at tjekke hjemmesiderne, og der sendes hverken ansøgninger eller push.", { ok: "Slå fra", danger: true }))) return;
-    ev.target.checked = false;
-  }
-  try { await api("/switch", { method: "POST", body: { enabled } }); } catch (e) { ev.target.checked = !enabled; toast(`Kunne ikke gemme: ${e.message}`); return; }
+/** The Aktiv switch (header and the "Klar til at søge?" sheet). Returns whether it changed. */
+async function setEnabled(enabled) {
+  const box = $("enabled");
+  box.checked = !enabled;
+  if (MODE === "live" && !enabled
+    && !(await ask("Slå Lejebolig agent fra? Agenten holder op med at tjekke hjemmesiderne, og der sendes hverken ansøgninger eller push.", { ok: "Slå fra", danger: true }))) return false;
+  try { await api("/switch", { method: "POST", body: { enabled } }); } catch (e) { toast(`Kunne ikke gemme: ${e.message}`); return false; }
+  box.checked = enabled;
   if (state.overview) { state.overview.enabled = enabled; renderStatus(state.overview); }
   $("enabled-label").textContent = tr(enabled ? "Aktiv" : "Slået fra");
   const where = MODE === "live" ? "" : ` (kun ${MODE === "demo" ? "demo" : "test"})`;
   toast(tr(enabled ? "Lejebolig agent er slået til" : "Lejebolig agent er slået fra") + tr(where));
-});
+  return true;
+}
+$("enabled").addEventListener("change", (ev) => setEnabled(ev.target.checked));
 
 // ---------------------------------------------------------------- settings: shared
 function currentProfile() {
@@ -2656,7 +2660,16 @@ function wizSites() {
 async function loadSettings() {
   state.settings = await api("/settings");
   renderCriteria(); renderScoring(); renderNotify(); renderApplicant(); renderMessage(); renderSources();
-  if (state.overview) renderStatus(state.overview); // the status line's readiness needs the settings
+  if (state.overview) {
+    // The overview was loaded with the page: bring what comes from the profile up to date at once.
+    const limits = state.settings.profile?.value?.limits;
+    if (limits) {
+      const live = new Set(limits.live_sources || []);
+      state.overview.dry_run = limits.dry_run !== false;
+      for (const a of state.overview.active || []) a.live = live.has(a.source);
+    }
+    renderStatus(state.overview); // the status line's readiness needs the settings
+  }
 }
 
 async function load() {
