@@ -4,9 +4,13 @@
  * show listings the agent never looked at. Display only: it never decides anything for an application.
  */
 
-export interface PageFacts { rent: number | null; utilities: number | null; total_rent: number | null }
+export interface PageFacts {
+  rent: number | null; utilities: number | null; total_rent: number | null;
+  /** No aconto: heating and water are paid straight to the supplier (detail rule direct_if), so the total is unknown. */
+  utilities_direct: boolean;
+}
 
-type DetailField = string | string[] | { regex?: string; number?: boolean; sum_regex?: string[]; zero_if?: string; sum?: string; value?: string };
+type DetailField = string | string[] | { regex?: string; number?: boolean; sum_regex?: string[]; zero_if?: string; direct_if?: string; sum?: string; value?: string };
 export interface DetailConfig {
   type?: string; url?: string; marker?: string; root?: string[]; container?: string; remove?: string[];
   fields?: Record<string, DetailField>;
@@ -88,9 +92,11 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : t
 /** Rent, utilities and their total from one listing page. Unknown values stay null. */
 export async function readPrices(page: string, cfg: DetailConfig): Promise<PageFacts> {
   const fields = cfg.fields ?? {};
-  let rent: number | null = null, utilities: number | null = null;
+  let rent: number | null = null, utilities: number | null = null, direct = false;
   if (cfg.type === "text_regex") {
     const text = await pageText(page, cfg.container, cfg.remove);
+    const u = fields.utilities;
+    const directIf = u && typeof u === "object" && !Array.isArray(u) ? u.direct_if : undefined;
     const one = (spec: DetailField | undefined): number | null => {
       if (!spec || typeof spec !== "object" || Array.isArray(spec)) return null;
       if (spec.sum_regex) {
@@ -105,6 +111,7 @@ export async function readPrices(page: string, cfg: DetailConfig): Promise<PageF
     };
     rent = one(fields.rent);
     utilities = one(fields.utilities);
+    direct = utilities === null && !!directIf && new RegExp(directIf).test(text);
   } else if (cfg.type === "embedded_json" && cfg.marker) {
     let data = embeddedJson(page, cfg.marker);
     for (const key of cfg.root ?? []) data = (data as Record<string, unknown>)?.[key];
@@ -122,5 +129,5 @@ export async function readPrices(page: string, cfg: DetailConfig): Promise<PageF
     rent = one(fields.rent);
     utilities = one(fields.utilities);
   }
-  return { rent, utilities, total_rent: rent !== null && utilities !== null ? rent + utilities : null };
+  return { rent, utilities, total_rent: rent !== null && utilities !== null ? rent + utilities : null, utilities_direct: direct };
 }

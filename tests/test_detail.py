@@ -90,6 +90,16 @@ def test_heimstaden_adds_heating_and_water():
     assert (detail["rent"], detail["utilities"]) == (13350, 650 + 700)
 
 
+def test_heating_and_water_paid_to_the_supplier():
+    """City Apartment houses: "Heating Water not included" means no aconto and an unknown amount."""
+    page_html = "<div><p>About a house 16250 DKK/md.</p><p>Heating</p><p>Water</p><p>not included</p><p>Casenumber 1-194-7-4</p></div>"
+    detail = parse_detail(page_html, load_source("cityapartment")["detail"])
+    assert detail["rent"] == 16250
+    assert "utilities" not in detail and detail["utilities_direct"] is True
+    ordinary = parse_detail(page("cityapartment/listing.html"), load_source("cityapartment")["detail"])
+    assert ordinary["utilities"] == 1000 and "utilities_direct" not in ordinary
+
+
 def test_parse_number():
     from agent.detail import parse_number
 

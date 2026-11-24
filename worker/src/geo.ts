@@ -24,6 +24,8 @@ export interface MapListing {
   image: string | null; lat?: number; lon?: number; approx?: boolean;
   /** From the agent's own run, when it has looked at the listing: rent incl. utilities from the listing page, and its result. */
   total_rent?: number | null; outcome?: string | null; reason?: string | null;
+  /** The listing page says heating and water are paid to the supplier: no aconto, total unknown. */
+  utilities_direct?: boolean;
 }
 
 /**
@@ -195,9 +197,11 @@ export async function fillPrices(env: Env, listings: MapListing[], sources: Sour
   if (!wanted.length) return [];
   // Unknown rent first: those are the ones the map cannot judge at all.
   wanted.sort((a, b) => Number(a.rent != null) - Number(b.rent != null));
-  const apply = (l: MapListing, rent: number | null, utilities: number | null) => {
+  // page_facts.ok: 0 = the read failed, 1 = read, 2 = read, and there is no aconto (paid to the supplier).
+  const apply = (l: MapListing, rent: number | null, utilities: number | null, ok = 1) => {
     l.rent ??= rent;
     if (l.rent != null && utilities != null) l.total_rent = l.rent + utilities;
+    if (ok === 2) l.utilities_direct = true;
   };
   const stored = new Map<string, { rent: number | null; utilities: number | null; ok: number; at: string }>();
   const bySource = new Map<string, MapListing[]>();
@@ -215,10 +219,10 @@ export async function fillPrices(env: Env, listings: MapListing[], sources: Sour
   for (const l of wanted) {
     const row = stored.get(`${l.source}:${l.id}`);
     const stale = row && !row.ok && Date.now() - Date.parse(row.at) > RETRY_FAILED_DAYS * 86_400_000;
-    if (row && !stale) { apply(l, row.rent, row.utilities); continue; }
+    if (row && !stale) { apply(l, row.rent, row.utilities, row.ok); continue; }
     if (!(await budget.take())) { pending.push(l); continue; }
     const facts = await readListingPage(env, l.source, l.id, l.url, detailOf.get(l.source)!, fetcher);
-    apply(l, facts.rent, facts.utilities);
+    apply(l, facts.rent, facts.utilities, facts.utilities_direct ? 2 : 1);
   }
   return pending;
 }
@@ -230,18 +234,20 @@ export const detailUrl = (cfg: DetailConfig, listingUrl: string, id: string) =>
 
 export async function readListingPage(env: Env, source: string, id: string, listingUrl: string, cfg: DetailConfig, fetcher: typeof fetch = fetch) {
   const url = detailUrl(cfg, listingUrl, id);
-  let rent: number | null = null, utilities: number | null = null, ok = 0;
+  let rent: number | null = null, utilities: number | null = null, ok = 0, direct = false;
   try {
     const res = await fetcher(url, { headers: { "User-Agent": env.USER_AGENT ?? DEFAULT_USER_AGENT, Accept: "text/html,*/*" } });
     const pause = pauseFor(res, new Date());
     if (pause !== null) {
       // The site asked us to wait: pause the whole site, and don't store this page as failed.
       await startPause(env, source, pause, new Date());
-      return { rent: null, utilities: null, ok: false };
+      return { rent: null, utilities: null, ok: false, utilities_direct: false };
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    ({ rent, utilities } = await readPrices(await res.text(), cfg));
-    ok = 1;
+    let utilities_direct: boolean;
+    ({ rent, utilities, utilities_direct } = await readPrices(await res.text(), cfg));
+    direct = utilities_direct;
+    ok = direct ? 2 : 1;
   } catch (err) {
     console.error(`reading the listing page failed (${source}:${id}): ${err}`);
   }
@@ -249,7 +255,7 @@ export async function readListingPage(env: Env, source: string, id: string, list
     `INSERT INTO page_facts (source, id, rent, utilities, ok, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
      ON CONFLICT (source, id) DO UPDATE SET rent = excluded.rent, utilities = excluded.utilities, ok = excluded.ok, at = excluded.at`,
   ).bind(source, id, rent, utilities, ok, new Date().toISOString()).run();
-  return { rent, utilities, ok: !!ok };
+  return { rent, utilities, ok: !!ok, utilities_direct: direct };
 }
 
 // ---------------------------------------------------------------- snapshot and background fill

@@ -101,6 +101,8 @@ def check_total(listing: dict[str, Any], search: dict[str, Any]) -> list[str]:
     if max_total is None:
         return []
     total = total_rent(listing)
+    if total is None and listing.get("utilities_direct"):
+        return ["varme og vand betales direkte til forsyningen, så den samlede husleje kendes ikke"]
     if total is None:
         return ["aconto mangler, så den samlede husleje kan ikke tjekkes"]
     if total > max_total:

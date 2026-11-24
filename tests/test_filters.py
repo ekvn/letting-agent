@@ -81,3 +81,13 @@ def test_area_names_match_whole_words_only(kereby_listing):
 def test_missing_value_is_deferred_before_the_listing_page(kereby_listing, search):
     assert check({**kereby_listing, "rent": None}, search, final=False) == []
     assert check({**kereby_listing, "rent": None}, search) == ["husleje mangler i annoncen"]
+
+
+def test_check_total_says_when_heating_and_water_are_paid_directly():
+    from agent.filters import check_total
+
+    search = {"max_total_rent": 16500}
+    assert check_total({"rent": 16250, "utilities_direct": True}, search) == [
+        "varme og vand betales direkte til forsyningen, så den samlede husleje kendes ikke"]
+    assert check_total({"rent": 16250}, search) == ["aconto mangler, så den samlede husleje kan ikke tjekkes"]
+    assert check_total({"rent": 16250, "utilities": 0}, search) == []

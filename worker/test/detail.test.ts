@@ -32,6 +32,12 @@ describe("reading prices from a listing page (same as agent/detail.py)", () => {
     expect(await readPrices(page, cfg(name))).toMatchObject({ rent, utilities });
   });
 
+  it("says when heating and water are paid to the supplier (no aconto)", async () => {
+    const page = "<div><p>About a house 16250 DKK/md.</p><p>Heating</p><p>Water</p><p>not included</p><p>Casenumber 1</p></div>";
+    expect(await readPrices(page, cfg("cityapartment"))).toEqual({ rent: 16250, utilities: null, total_rent: null, utilities_direct: true });
+    expect(await readPrices(cityPage, cfg("cityapartment"))).toMatchObject({ utilities: 1000, utilities_direct: false });
+  });
+
   it("adds Heimstaden's heating and water aconto together", async () => {
     const water = '<label style="flex-grow: 1;">A/C vand (pr. md.)</label>';
     expect(heimPage).toContain(water);

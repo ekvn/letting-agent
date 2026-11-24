@@ -353,6 +353,8 @@ const EN = {
   "værelser": "rooms",
   "husleje": "rent",
   "aconto": "utilities",
+  "Passer måske: varme og vand betales direkte til forsyningen, så den samlede husleje kendes ikke": "Might match: heating and water are paid directly to the supplier, so the total rent is unknown",
+  "pr. md. + varme og vand": "per month + heating and water",
   "husleje i alt": "total rent",
   "under": "below",
   "over": "above",

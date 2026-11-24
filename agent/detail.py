@@ -92,7 +92,8 @@ def page_text(page: str, container: str | None = None, remove: list[str] | None 
 
 def parse_text_regex(page: str, detail_cfg: dict[str, Any]) -> dict[str, Any]:
     """Fields from the page's visible text. Each field is {regex, number?, date?} or
-    {sum_regex: [...], zero_if?: anchor} (sum of all matches; 0 if only the anchor is found)."""
+    {sum_regex: [...], zero_if?: anchor, direct_if?: regex} (sum of all matches; 0 if only the anchor
+    is found; <field>_direct = True when direct_if matches instead, e.g. "Heating Water not included")."""
     text = page_text(page, detail_cfg.get("container"), detail_cfg.get("remove"))
     out: dict[str, Any] = {}
     for field, spec in (detail_cfg.get("fields") or {}).items():
@@ -103,6 +104,9 @@ def parse_text_regex(page: str, detail_cfg: dict[str, Any]) -> dict[str, Any]:
                 out[field] = sum(values)
             elif spec.get("zero_if") and re.search(spec["zero_if"], text):
                 out[field] = 0
+            elif spec.get("direct_if") and re.search(spec["direct_if"], text):
+                # Paid straight to the supplier: no aconto to the landlord, and the amount is unknown.
+                out[f"{field}_direct"] = True
             continue
         m = re.search(spec["regex"], text)
         if not m:

@@ -26,7 +26,8 @@ detail:
   fields:
     description: {regex: "About (.*?) \\d[\\d.,]* DKK/md\\."}
     rent: {regex: "(\\d[\\d.,]*) DKK/md\\. Heating", number: true}
-    utilities: {sum_regex: ["Heating (\\d[\\d.,]*|Included)", "Water (\\d[\\d.,]*|Included)"]}
+    # "Heating Water not included" (houses with their own meters): no aconto; paid to the supplier, amount unknown.
+    utilities: {sum_regex: ["Heating (\\d[\\d.,]*|Included)", "Water (\\d[\\d.,]*|Included)"], direct_if: "(Heating|Water)\\s+(Water\\s+)?not included"}
     available_from: {regex: "Available from (\\d{2}/\\d{2}/\\d{4})", date: true}
     deposit: {regex: "Deposit (\\d[\\d.,]*) DKK", number: true}
     furnished: {regex: "(Unfurnished|Furnished)"}

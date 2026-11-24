@@ -1051,8 +1051,12 @@ async function pickArea(m, latlng) {
  * Unlike hardMatch, an unknown value does not count as a match here, and what the agent
  * learned from the listing page (total rent, "filtered") is used when it has looked.
  */
+// The agent's reason (agent/filters.py check_total) when heating and water are paid to the supplier.
+const DIRECT_REASON = "varme og vand betales direkte til forsyningen";
 function mapMatch(sx, l) {
-  if (l.outcome === "filtered") return { state: "no", why: [l.reason ? `${tr("Agenten sorterede den fra")}: ${l.reason}` : tr("Agenten sorterede den fra")] };
+  // No aconto, paid to the supplier: the total is unknown, so it might match (the agent does not apply by itself).
+  const direct = l.utilities_direct || (l.outcome === "filtered" && (l.reason || "").startsWith(DIRECT_REASON));
+  if (l.outcome === "filtered" && !direct) return { state: "no", why: [l.reason ? `${tr("Agenten sorterede den fra")}: ${l.reason}` : tr("Agenten sorterede den fra")] };
   const no = [], unknown = [];
   const zips = sx.zip_codes || [], areas = (sx.areas || []).filter(Boolean);
   if ((zips.length || areas.length) && !zipMatches(l.zip, zips) && !areaMatches(l, areas)) no.push(tr("uden for dine områder"));
@@ -1072,17 +1076,19 @@ function mapMatch(sx, l) {
     if (typeof l.total_rent === "number") check(l.total_rent, null, sx.max_total_rent, "husleje i alt", kr);
     else if (typeof l.rent === "number") {
       if (l.rent > sx.max_total_rent) no.push(`${tr("husleje")} ${kr(l.rent)} ${tr("over")} ${kr(sx.max_total_rent)}`);
-      else unknown.push(tr("aconto"));
+      else if (!direct) unknown.push(tr("aconto"));
     } else unknown.push(tr("husleje"));
   }
   if (no.length) return { state: "no", why: no };
+  if (direct) return { state: "maybe", why: [], direct: true };
   if (unknown.length) return { state: "maybe", why: unknown };
   return { state: "yes", why: [] };
 }
 
 function popupFor(l, match) {
-  const price = l.total_rent != null ? `${kr(l.total_rent)} ${tr("i alt pr. md.")}` : l.rent != null ? `${kr(l.rent)} ${tr("+ aconto pr. md.")}` : tr("Husleje ukendt");
+  const price = l.total_rent != null ? `${kr(l.total_rent)} ${tr("i alt pr. md.")}` : l.rent != null ? `${kr(l.rent)} ${tr(match.direct ? "pr. md. + varme og vand" : "+ aconto pr. md.")}` : tr("Husleje ukendt");
   const verdict = match.state === "yes" ? el("div", { class: "fit yes" }, "Passer til dine krav")
+    : match.direct ? el("div", { class: "fit maybe" }, "Passer måske: varme og vand betales direkte til forsyningen, så den samlede husleje kendes ikke")
     : match.state === "maybe" ? el("div", { class: "fit maybe" }, `${tr("Passer måske")}: ${match.why.join(", ")} ${tr("kendes først på annoncesiden")}`)
     : el("div", { class: "fit no" }, `${tr("Passer ikke")}: ${match.why.join(", ")}`);
   return el("div", { class: "map-popup" },
