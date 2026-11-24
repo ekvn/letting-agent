@@ -531,6 +531,8 @@ const EN_PATTERNS = [
   [/^hentet for (\d+) dage siden$/, "fetched $1 days ago"],
   [/^GitHub har ikke hentet siden i (\d+) min$/, "GitHub has not fetched the page for $1 min"],
   [/^Seneste push kom ikke frem: (.*)$/s, "The last push did not get through: $1"],
+  [/^(\d+) push venter og sendes igen hvert minut$/, "$1 push(es) waiting, retried every minute"],
+  [/^ntfy afviste sidst en push (.+):$/, "ntfy last refused a push $1:"],
   [/^ntfy svarede: (.*)$/s, "ntfy answered: $1"],
   [/^(\d+) ledige boliger i dine områder$/, "$1 open listings in your areas"],
 ];

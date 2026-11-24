@@ -4,7 +4,7 @@ import { handleDashboard } from "./dashboard";
 import { handleSandbox } from "./sandbox";
 import { getSetting, loadSources } from "./settings";
 import { dispatch } from "./github";
-import { push } from "./notify";
+import { push, pushOrQueue, retryPushes } from "./notify";
 import { isQuiet, matchingRules, newListingPush, quietPriority, type NotifyPrefs } from "./notifyRules";
 import { backfill, BACKFILL_CRON, saveSnapshot } from "./geo";
 import { pausedUntil, pauseFor, startPause } from "./backoff";
@@ -87,7 +87,7 @@ export async function runSource(
   const prefs = result.triggers.length ? await notifyPrefs(env) : null;
   const quiet = prefs ? isQuiet(prefs.notify.quiet_hours, prefs.country, now) : false;
   for (const listing of result.triggers) {
-    if (prefs) await notifyNewListing(env, listing, prefs.notify, quiet, fetcher);
+    if (prefs) await notifyNewListing(env, listing, prefs.notify, quiet, now, fetcher);
     if (await dispatch(env, listing, fetcher)) triggered.push(listing.id);
     else {
       // Leave it as not-open so the next run retries the dispatch.
@@ -120,17 +120,18 @@ async function notifyPrefs(env: Env): Promise<{ notify: NotifyPrefs; country?: s
 }
 
 /** "Ny bolig" push for a new listing that matches a rule. Once per listing, also if the dispatch is retried. */
-async function notifyNewListing(env: Env, listing: Listing, prefs: NotifyPrefs, quiet: boolean, fetcher: typeof fetch) {
+async function notifyNewListing(env: Env, listing: Listing, prefs: NotifyPrefs, quiet: boolean, now: Date, fetcher: typeof fetch) {
   const matched = matchingRules(prefs.rules, listing);
   if (!matched.length) return;
   const key = `notified:${listing.source}:${listing.id}`;
   if ((await env.STATE.get(key)) !== null) return;
-  await env.STATE.put(key, "1", { expirationTtl: NOTIFIED_TTL });
+  // Marked once the push is sent or queued: a refused push is sent again by retryPushes.
   try {
-    await push(env, quietPriority(newListingPush(listing, matched), quiet), fetcher);
+    await pushOrQueue(env, quietPriority(newListingPush(listing, matched), quiet), now, fetcher);
   } catch (err) {
     console.error(`new-listing push failed: ${err}`);
   }
+  await env.STATE.put(key, "1", { expirationTtl: NOTIFIED_TTL });
 }
 
 /** Sources polled on this cron trigger. Each trigger runs as its own invocation (own CPU budget). */
@@ -202,6 +203,13 @@ export default {
         const all = await loadSources(env);
         const now = new Date(controller.scheduledTime);
         await runAll(env, now, fetch, sourcesForCron(controller.cron, all), controller.cron);
+        // Every minute: pushes ntfy refused earlier.
+        if (controller.cron === DEFAULT_CRON) {
+          try {
+            const r = await retryPushes(env, now);
+            if (r.sent || r.waiting) console.log(JSON.stringify({ push_retry: r }));
+          } catch (err) { console.error(`push retry failed: ${err}`); }
+        }
         // Every 5 minutes: is GitHub still fetching the sites it fetches for us?
         if (controller.cron === "*/5 * * * *") await checkRelays(env, all, now);
       })(),

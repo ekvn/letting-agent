@@ -9,7 +9,7 @@ Cloudflare Worker (every minute) → workflow_dispatch → GitHub Actions: filte
 ## 1. ntfy
 1. Install the ntfy app and subscribe to a long random topic, e.g. `bolig-` + 20 random characters. The topic name works like a password: anyone who knows it can read along.
 2. The same topic is used as `NTFY_TOPIC` in both places below.
-3. Recommended: a free ntfy.sh account and an access token (*Account → Access tokens*) as `NTFY_TOKEN` in both places. Without it ntfy.sh counts the daily quota (250 messages) per IP address, and Cloudflare's addresses are shared: on 2026-11-23 the Worker's pushes were refused with HTTP 429 "daily message quota reached" although this installation had sent only a few. A refused push is kept in KV (`push:error`, cleared by the next push that gets through) and shown under *Needs you* and *Settings → Notifications*; *Send test message* now says why it failed.
+3. Recommended: a free ntfy.sh account and an access token (*Account → Access tokens*) as `NTFY_TOKEN` in both places. Without it ntfy.sh counts the daily quota (250 messages) per IP address, and Cloudflare's addresses are shared: on 2026-11-23 the Worker's pushes were refused with HTTP 429 "daily message quota reached" although this installation had sent only a few. A refused push is kept in KV (`push:error`, cleared by the next push that gets through; `push:lasterror` is kept for 7 days) and shown under *Needs you* and *Settings → Notifications*; *Send test message* says why it failed. A refused "New listing" push is queued (`push:retry`) and sent again every minute for up to 6 hours. Before 2026-11-24 it was marked as sent before ntfy had accepted it, so one refusal lost it for good.
 
 ## 2. GitHub (the agent)
 Secrets are set from a local copy that is never committed:

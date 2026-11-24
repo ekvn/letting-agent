@@ -508,8 +508,10 @@ function renderNeeds(o) {
       el("span", { class: "muted" }, l.outcome === "match" ? "Søg selv: hjemmesiden sender ikke automatisk" : l.outcome === "stopped" ? "Søg selv: agenten stoppede (fx captcha)" : "Søg selv: afsendelsen fejlede")),
       el("a", { class: "btn small primary", href: l.url, target: "_blank", rel: "noopener" }, "Åbn annoncen"),
       READONLY ? null : el("button", { class: "btn small", type: "button", onclick: () => setStatus(l, "applied_manually") }, "Jeg har søgt"))),
-    ...(o.push_error ? [el("li", {}, icon("bell"), el("div", { class: "what" },
-      el("strong", {}, "Push kommer ikke frem"), el("span", { class: "muted" }, o.push_error.text)),
+    ...(o.push_error || o.push_waiting ? [el("li", {}, icon("bell"), el("div", { class: "what" },
+      el("strong", {}, "Push kommer ikke frem"),
+      o.push_error ? el("span", { class: "muted" }, o.push_error.text) : null,
+      o.push_waiting ? el("span", { class: "muted", style: "display:block" }, `${o.push_waiting} push venter og sendes igen hvert minut`) : null),
       el("button", { class: "btn small", type: "button", "data-ro-ok": true, onclick: () => showTab("settings/notify") }, "Se notifikationer"))] : []),
     ...broken.map((a) => el("li", {}, icon("alert"), el("div", { class: "what" },
       el("strong", { translate: "no" }, a.landlord), el("span", { class: "muted" }, `Hjemmesiden fejler: ${a.failures} fejl i træk`)),
@@ -1779,7 +1781,11 @@ async function renderNotifyConnect() {
       if (!r.topic) { topicBox.replaceChildren(el("p", { class: "errors" }, "NTFY_TOPIC er ikke sat som secret på Workeren. Se README, trin 2.")); return; }
       const host = new URL(r.server).host;
       topicBox.replaceChildren(el("div", { class: "topic", translate: "no" }, r.topic),
-        r.error ? el("p", { class: "errors small" }, `Seneste push kom ikke frem: ${r.error.text}`) : null,
+        r.error ? el("p", { class: "errors small" }, `Seneste push kom ikke frem: ${r.error.text}`)
+          : r.last_error ? el("p", { class: "muted small" },
+            el("span", {}, `ntfy afviste sidst en push ${new Date(r.last_error.at).toLocaleString(LOCALE, { weekday: "short", hour: "2-digit", minute: "2-digit" })}:`), " ",
+            el("span", {}, r.last_error.text)) : null,
+        r.waiting ? el("p", { class: "errors small" }, `${r.waiting} push venter og sendes igen hvert minut`) : null,
         el("p", { class: "muted small" }, r.token ? "NTFY_TOKEN er sat: beskederne tælles på din ntfy-konto."
           : "Uden NTFY_TOKEN deler Workeren ntfy's daglige kvote med andre på samme IP-adresse. Se README for at tilføje et token."),
         el("div", { class: "actions", style: "margin-top:8px" },

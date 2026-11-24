@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import cejBody from "../../tests/fixtures/cej/search_data.remix-deferred.txt?raw";
 import { runAll, runSource } from "../src/index";
+import { retryPushes } from "../src/notify";
 import { putSetting } from "../src/settings";
 import { CATALOG_SOURCES as SOURCES } from "../src/sources.generated";
 import type { Env } from "../src/types";
@@ -177,6 +178,36 @@ describe("new-listing notifications", () => {
     const retry = fakeFetch(cejBody);
     expect(await runSource(testEnv(), cej, NOW, retry.fetcher)).toMatchObject({ triggered: [removedId] });
     expect(pushes(retry.calls)).toHaveLength(0);
+  });
+
+  it("sends a push that ntfy refused again later, once", async () => {
+    await withRules([{ name: "Alle nye boliger", enabled: true }]);
+    const { body: before } = withoutFirstItem(cejBody);
+    await runSource(testEnv(), cej, NOW, fakeFetch(before).fetcher);
+    const refusing = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("ntfy") ? new Response('{"error":"limit reached: daily message quota reached"}', { status: 429 })
+        : fakeFetch(cejBody).fetcher(input, init)) as typeof fetch;
+    await runSource(testEnv(), cej, NOW, refusing);
+    expect(JSON.parse((await env.STATE.get("push:retry"))!)).toHaveLength(1);
+
+    expect(await retryPushes(testEnv(), new Date(NOW.getTime() + 60_000), refusing)).toEqual({ sent: 0, waiting: 1 });
+    const ok = fakeFetch(cejBody);
+    expect(await retryPushes(testEnv(), new Date(NOW.getTime() + 120_000), ok.fetcher)).toEqual({ sent: 1, waiting: 0 });
+    expect(pushes(ok.calls)[0].title).toMatch(/^Ny bolig: /);
+    expect(await env.STATE.get("push:retry")).toBeNull();
+    expect(await env.STATE.get("push:lasterror")).toContain("quota"); // kept for the dashboard
+
+    // The next run does not push the same listing again.
+    const again = fakeFetch(cejBody);
+    await runSource(testEnv(), cej, NOW, again.fetcher);
+    expect(pushes(again.calls)).toHaveLength(0);
+  });
+
+  it("gives up on a refused push after six hours", async () => {
+    await env.STATE.put("push:retry", JSON.stringify([{ push: { title: "t", message: "m" }, first: NOW.toISOString(), tries: 3 }]));
+    const run = fakeFetch(cejBody);
+    expect(await retryPushes(testEnv(), new Date(NOW.getTime() + 7 * 3_600_000), run.fetcher)).toEqual({ sent: 0, waiting: 0 });
+    expect(run.calls).toHaveLength(0);
   });
 });
 

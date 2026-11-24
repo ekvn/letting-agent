@@ -1,7 +1,7 @@
 import { LANDLORD_STATUSES, setLandlordStatus, upcomingViewings } from "./api";
 import { DEMO_SUGGEST_DELAY_MS, demoSuggestion, demoTest, isDemoUrl } from "./demo";
 import { dispatchWorkflow } from "./github";
-import { push, pushErrorText, PUSH_ERROR_KEY, type PushError } from "./notify";
+import { push, pushErrorText, PUSH_ERROR_KEY, PUSH_LAST_ERROR_KEY, PUSH_RETRY_KEY, type PushError } from "./notify";
 import { pausedUntil } from "./backoff";
 import { relayTimes } from "./relay";
 import { TIMEZONES } from "./notifyRules";
@@ -137,6 +137,7 @@ export async function overview(env: Env, mode: Mode = "live") {
     enabled: (await env.STATE.get("ENABLED")) !== "false",
     // A push ntfy refused (live only); cleared by the next push that gets through.
     push_error: mode === "live" ? await pushError(env) : null,
+    push_waiting: mode === "live" ? ((await env.STATE.get<unknown[]>(PUSH_RETRY_KEY, "json")) ?? []).length : 0,
     totals: t,
     active,
     weekly: weekly.results,
@@ -201,8 +202,10 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
   if (path === "/notify/topic" && request.method === "GET") {
     // The topic works like a password; only the signed-in owner sees it, and only in live mode.
     if (mode !== "live" || ctx.readonly) return json({ topic: null });
+    const last = await env.STATE.get<PushError>(PUSH_LAST_ERROR_KEY, "json");
     return json({ topic: env.NTFY_TOPIC ?? null, server: env.NTFY_SERVER ?? "https://ntfy.sh", token: !!env.NTFY_TOKEN,
-      error: await pushError(env) });
+      error: await pushError(env), last_error: last ? { ...last, text: pushErrorText(last) } : null,
+      waiting: ((await env.STATE.get<unknown[]>(PUSH_RETRY_KEY, "json")) ?? []).length });
   }
 
   if (path === "/notify/test" && request.method === "POST") {

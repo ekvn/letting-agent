@@ -51,7 +51,52 @@ export async function push(env: Env, msg: Push, fetcher: typeof fetch = fetch): 
 }
 
 async function remember(env: Env, e: PushError) {
-  try { await env.STATE.put(PUSH_ERROR_KEY, JSON.stringify(e), { expirationTtl: 7 * 86_400 }); } catch { /* best effort */ }
+  try {
+    await env.STATE.put(PUSH_ERROR_KEY, JSON.stringify(e), { expirationTtl: 7 * 86_400 });
+    // Kept after later pushes get through, so the dashboard can say when a push was last refused.
+    await env.STATE.put(PUSH_LAST_ERROR_KEY, JSON.stringify(e), { expirationTtl: 7 * 86_400 });
+  } catch { /* best effort */ }
+}
+
+export const PUSH_LAST_ERROR_KEY = "push:lasterror";
+
+/**
+ * Pushes ntfy refused, tried again every minute for up to RETRY_HOURS (one KV key, written only
+ * when it changes). Without this a "Ny bolig" push that ntfy refused once was lost for good.
+ */
+export const PUSH_RETRY_KEY = "push:retry";
+const RETRY_HOURS = 6;
+const RETRY_MAX = 20;
+interface Pending { push: Push; first: string; tries: number }
+
+/** Sends now, or queues the push for retryPushes when ntfy refuses it. */
+export async function pushOrQueue(env: Env, msg: Push, now: Date, fetcher: typeof fetch = fetch): Promise<boolean> {
+  if (await push(env, msg, fetcher)) return true;
+  if (!env.NTFY_TOPIC) return false;
+  const queue = (await env.STATE.get<Pending[]>(PUSH_RETRY_KEY, "json")) ?? [];
+  queue.push({ push: msg, first: now.toISOString(), tries: 1 });
+  await env.STATE.put(PUSH_RETRY_KEY, JSON.stringify(queue.slice(-RETRY_MAX)), { expirationTtl: RETRY_HOURS * 3600 + 3600 });
+  return false;
+}
+
+/** Sends the queued pushes again (every-minute cron). Gives up on one after RETRY_HOURS. */
+export async function retryPushes(env: Env, now: Date, fetcher: typeof fetch = fetch): Promise<{ sent: number; waiting: number }> {
+  const queue = await env.STATE.get<Pending[]>(PUSH_RETRY_KEY, "json");
+  if (!queue?.length) return { sent: 0, waiting: 0 };
+  const left: Pending[] = [];
+  let sent = 0;
+  for (const p of queue) {
+    if (now.getTime() - Date.parse(p.first) > RETRY_HOURS * 3_600_000) {
+      console.error(`push given up after ${p.tries} tries: ${p.push.title}`);
+      continue;
+    }
+    // Stop at the first refusal: the rest would be refused too, and each try is a request to ntfy.
+    if (left.length || !(await push(env, p.push, fetcher))) left.push({ ...p, tries: p.tries + (left.length ? 0 : 1) });
+    else sent++;
+  }
+  if (left.length) await env.STATE.put(PUSH_RETRY_KEY, JSON.stringify(left), { expirationTtl: RETRY_HOURS * 3600 + 3600 });
+  else await env.STATE.delete(PUSH_RETRY_KEY);
+  return { sent, waiting: left.length };
 }
 
 /** Plain Danish for the dashboard (translated by i18n.js). */
