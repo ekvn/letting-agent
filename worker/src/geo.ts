@@ -1,5 +1,6 @@
 import { extractListings } from "./adapters";
 import { pausedUntil, pauseFor, startPause } from "./backoff";
+import { recordPageRent, recordPrices } from "./price";
 import { DEFAULT_USER_AGENT } from "./useragent";
 import { readPrices, type DetailConfig } from "./detail";
 import { getSetting, loadSources } from "./settings";
@@ -251,6 +252,7 @@ export async function readListingPage(env: Env, source: string, id: string, list
   } catch (err) {
     console.error(`reading the listing page failed (${source}:${id}): ${err}`);
   }
+  if (ok) { try { await recordPageRent(env, source, id, rent); } catch (err) { console.error(`price record failed: ${err}`); } }
   await env.DB.prepare(
     `INSERT INTO page_facts (source, id, rent, utilities, ok, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
      ON CONFLICT (source, id) DO UPDATE SET rent = excluded.rent, utilities = excluded.utilities, ok = excluded.ok, at = excluded.at`,
@@ -281,6 +283,8 @@ export async function saveSnapshot(env: Env, source: string, listings: Listing[]
     `INSERT INTO active_snapshot (source, hash, listings, at) VALUES (?1, ?2, ?3, ?4)
      ON CONFLICT (source) DO UPDATE SET hash = excluded.hash, listings = excluded.listings, at = excluded.at`,
   ).bind(source, hash, json, now.toISOString()).run();
+  // The price check's reference grows with every listing seen (written only when the list changed).
+  try { await recordPrices(env, source, open, now); } catch (err) { console.error(`price record failed: ${err}`); }
   return true;
 }
 

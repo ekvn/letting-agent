@@ -576,6 +576,27 @@ function swipeable(card, l) {
 let feedFilter = (() => { try { return localStorage.getItem("bolig-feed") || "relevant"; } catch { return "relevant"; } })();
 let feedLimit = 30;
 
+/** Price check: rent per m² against the median for the postcode (or the postcodes around it), like src/price.ts. */
+function priceCheck(l) {
+  const ref = state.overview?.price_ref;
+  if (!ref || !l.zip || !l.m2 || !l.rent || l.m2 <= 0) return null;
+  const ppm = l.rent / l.m2;
+  if (!(ppm >= 50 && ppm <= 600)) return null;
+  const area = l.zip.slice(0, Math.max(1, l.zip.length - 2));
+  const stat = ref.zip[l.zip] ?? ref.area[area];
+  if (!stat) return null;
+  const pct = Math.round((ppm / stat.median - 1) * 100);
+  return { ppm: Math.round(ppm), typical: stat.median, count: stat.count, where: ref.zip[l.zip] ? l.zip : area + "x".repeat(l.zip.length - area.length),
+    pct, level: pct <= -10 ? "under" : pct >= 10 ? "over" : "typical" };
+}
+const priceLevel = (c) => c.level === "under" ? `${-c.pct} % under normalen` : c.level === "over" ? `${c.pct} % over normalen` : "Normal pris";
+/** "176 kr. pr. m² (typisk 200 kr. i 2100, 14 boliger)" */
+const priceDetail = (c) => `${kr(c.ppm)} pr. m² (typisk ${kr(c.typical)} i ${c.where}, ${c.count} boliger)`;
+function priceTag(l) {
+  const c = priceCheck(l);
+  return c ? el("span", { class: `price-check ${c.level}`, title: tr(priceDetail(c)) }, priceLevel(c)) : null;
+}
+
 function listingFacts(l) {
   return [l.m2 ? `${l.m2} m²` : null, l.rooms ? `${l.rooms} ${tr("vær.")}` : null, [l.zip, l.city].filter(Boolean).join(" ") || null].filter(Boolean).join(" · ");
 }
@@ -606,6 +627,7 @@ function listingCard(l) {
   const score = l.score !== null && l.score !== undefined ? el("span", { class: "score-chip", title: "LLM-score fra 0 til 100" }, `Score ${l.score}`) : null;
   const open = el("button", { type: "button", class: "open", "data-ro-ok": true, onclick: () => openListing(l), "aria-label": `${tr("Detaljer")}: ${l.title || l.address || l.id}` }, ph,
     el("div", { class: "body" }, el("div", { class: "price-row" }, priceNode(l), score),
+      priceTag(l),
       el("div", { class: "title", translate: "no" }, l.title || l.address || l.id),
       el("div", { class: "where", translate: "no" },
         l.zip || l.city ? el("span", { class: "plate" }, [l.zip, l.city].filter(Boolean).join(" ")) : null,
@@ -654,12 +676,14 @@ async function openListing(l) {
   const wishBox = el("div", { hidden: true });
   const facts = [["Pris", l.total_rent ?? l.rent ? `${kr(l.total_rent ?? l.rent)} ${tr(l.total_rent != null ? "i alt pr. md." : "+ aconto pr. md.")}` : tr("ukendt")],
     ["Størrelse", [l.m2 ? `${l.m2} m²` : null, l.rooms ? `${l.rooms} ${tr("vær.")}` : null].filter(Boolean).join(", ") || "–"],
+    ...(priceCheck(l) ? [["Prischeck", el("span", {}, el("span", { class: `price-check ${priceCheck(l).level}` }, priceLevel(priceCheck(l))), " ",
+      el("span", { class: "muted" }, priceDetail(priceCheck(l))))]] : []),
     ["Område", l.zip || l.city ? el("span", { class: "plate" }, [l.zip, l.city].filter(Boolean).join(" ")) : "–"],
     ["Ledig fra", l.available_from ? displayDate(l.available_from) : "–"],
     ["Opdaget", when(l.detected_at)], ["Hjemmeside", l.source]];
   openSheet(l.title || l.address || l.id, [
     l.image ? photo(l, "sheet-photo-box") : null,
-    el("dl", { class: "kv" }, ...facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", { translate: k === "Pris" || k === "Størrelse" ? null : "no" }, v)])),
+    el("dl", { class: "kv" }, ...facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", { translate: ["Pris", "Størrelse", "Prischeck"].includes(k) ? null : "no" }, v)])),
     el("div", {}, el("h3", { class: "sheet-h" }, "Resultat"),
       el("div", { class: "actions" }, ...stateLine(l).slice(0, 1), l.score != null ? el("span", { class: "badge" }, `Score ${l.score}`) : null),
       l.reason ? el("p", { translate: "no", style: "margin:8px 0 0" }, l.reason) : null),
@@ -1096,6 +1120,8 @@ function popupFor(l, match) {
     el("div", { translate: "no" }, [l.address, [l.zip, l.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")),
     el("div", {}, [price, l.m2 ? `${l.m2} m²` : null, l.rooms ? `${l.rooms} ${tr("vær.")}` : null].filter(Boolean).join(" · ")),
     el("div", { class: "muted", translate: "no" }, l.landlord || l.source),
+    priceCheck(l) ? el("div", {}, el("span", { class: `price-check ${priceCheck(l).level}` }, priceLevel(priceCheck(l))), " ",
+      el("span", { class: "muted" }, priceDetail(priceCheck(l)))) : null,
     verdict,
     l.approx ? el("div", { class: "muted" }, "Omtrentlig placering (postnummer)") : null,
     el("a", { href: l.url, target: "_blank", rel: "noopener" }, "Åbn annoncen"));

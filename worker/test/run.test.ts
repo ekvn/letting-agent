@@ -152,6 +152,23 @@ describe("new-listing notifications", () => {
     expect(sent[0].tags).toEqual(["house", "new"]);
   });
 
+  it("says in the push whether the price is typical for the area", async () => {
+    await withRules([{ name: "Alle nye boliger", enabled: true }]);
+    const { body: before, removedId } = withoutFirstItem(cejBody);
+    const doc = JSON.parse(cejBody.split("\n").filter((l) => l.trim())[1].slice(5));
+    const item = doc.searchResponse.items.find((i: { id: string }) => i.id === removedId);
+    const zip = String(item.location?.zipCode ?? item.address?.zipCode ?? item.zipCode ?? "");
+    await env.DB.prepare("DELETE FROM price_obs").run();
+    for (let i = 0; i < 5; i++) {
+      await env.DB.prepare("INSERT INTO price_obs (source, id, zip, m2, rent, first_seen) VALUES ('x', ?1, ?2, 100, ?3, 'now')").bind(`p${i}`, zip, 15000 + i * 1000).run();
+    }
+    await runSource(testEnv(), cej, NOW, fakeFetch(before).fetcher);
+    const run = fakeFetch(cejBody);
+    await runSource(testEnv(), cej, NOW, run.fetcher);
+    expect(pushes(run.calls)[0].message).toMatch(new RegExp(`kr\\./m², (\\d+ % (under|over) normalen|normal pris) for ${zip}`));
+    await env.DB.prepare("DELETE FROM price_obs").run();
+  });
+
   it("sends nothing without rules or when no rule matches", async () => {
     const { body: before } = withoutFirstItem(cejBody);
     await runSource(testEnv(), cej, NOW, fakeFetch(before).fetcher);

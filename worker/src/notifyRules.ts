@@ -76,7 +76,7 @@ export function matchingRules(rules: unknown, listing: Matchable): NotifyRule[] 
 const kr = (n: number) => `${Math.round(n).toLocaleString("da-DK")} kr.`;
 
 /** Push body for a new listing. Listing facts only; never applicant data. */
-export function newListingPush(listing: Listing, rules: NotifyRule[]) {
+export function newListingPush(listing: Listing, rules: NotifyRule[], price: string | null = null) {
   const place = [listing.address, [listing.zip, listing.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const facts = [
     isNum(listing.rent) ? kr(listing.rent) : "husleje ukendt",
@@ -86,7 +86,7 @@ export function newListingPush(listing: Listing, rules: NotifyRule[]) {
   const names = rules.map((r) => r.name?.trim() || "uden navn");
   return {
     title: `Ny bolig: ${listing.title || listing.address || listing.id}`,
-    message: [listing.landlord, place, facts, `Regel: ${[...new Set(names)].join(", ")}`].filter(Boolean).join("\n"),
+    message: [listing.landlord, place, facts, price, `Regel: ${[...new Set(names)].join(", ")}`].filter(Boolean).join("\n"),
     click: listing.url,
     tags: ["house", "new"],
     priority: 3 as const,

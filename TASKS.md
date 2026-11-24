@@ -85,6 +85,8 @@ Everything that used to live in `config/*.yaml`, `config/sources/*.yaml` and sec
 - [x] Map of the open listings, and choosing areas on the map (OpenStreetMap, addresses cached in D1).
 - [x] Star and hide listings (swipe on a phone); ✓/✗ per wish next to the LLM's reason.
 - [x] Notifications: quiet hours, a choice of the agent's optional pushes, connect the phone and a test message.
+- [x] Price check (2026-11-24): rent per m² against the area's median, on the cards, in the sheet, on the map and in the "New listing" push.
+- [ ] Price check in the agent's own pushes (Match, Sent) and a price overview per area under Insights.
 - [x] Send with one tap from a push or the dashboard (signed, expiring link; every safety check still applies).
 - [x] "What you missed", viewings in the calendar (.ics), response rate per website and text, "I have found a home".
 - [ ] More sites per country: JSON adapters for JavaScript sites (Heimstaden SE/NO, Lumo, Vonovia/Deutsche Wohnen), POST search in `discover` (Vesteda), a Vonovia contact flow.

@@ -10,6 +10,7 @@ import { backfill, BACKFILL_CRON, saveSnapshot } from "./geo";
 import { pausedUntil, pauseFor, startPause } from "./backoff";
 import { checkRelays } from "./relay";
 import { DEFAULT_USER_AGENT } from "./useragent";
+import { priceCheck, priceLine, priceReference, type PriceReference } from "./price";
 import { SOURCES } from "./sources.generated";
 import { diff, epochDay, type SourceState } from "./state";
 import type { Env, Listing, SourceConfig } from "./types";
@@ -86,8 +87,11 @@ export async function runSource(
   const triggered: string[] = [];
   const prefs = result.triggers.length ? await notifyPrefs(env) : null;
   const quiet = prefs ? isQuiet(prefs.notify.quiet_hours, prefs.country, now) : false;
+  // The price check's reference, read once per run and only when a push needs it.
+  let ref: Promise<PriceReference | null> | null = null;
+  const prices = () => (ref ??= priceReference(env).catch((err) => { console.error(`price reference failed: ${err}`); return null; }));
   for (const listing of result.triggers) {
-    if (prefs) await notifyNewListing(env, listing, prefs.notify, quiet, now, fetcher);
+    if (prefs) await notifyNewListing(env, listing, prefs.notify, quiet, now, fetcher, prices);
     if (await dispatch(env, listing, fetcher)) triggered.push(listing.id);
     else {
       // Leave it as not-open so the next run retries the dispatch.
@@ -120,14 +124,17 @@ async function notifyPrefs(env: Env): Promise<{ notify: NotifyPrefs; country?: s
 }
 
 /** "Ny bolig" push for a new listing that matches a rule. Once per listing, also if the dispatch is retried. */
-async function notifyNewListing(env: Env, listing: Listing, prefs: NotifyPrefs, quiet: boolean, now: Date, fetcher: typeof fetch) {
+async function notifyNewListing(env: Env, listing: Listing, prefs: NotifyPrefs, quiet: boolean, now: Date, fetcher: typeof fetch,
+  prices: () => Promise<PriceReference | null>) {
   const matched = matchingRules(prefs.rules, listing);
   if (!matched.length) return;
   const key = `notified:${listing.source}:${listing.id}`;
   if ((await env.STATE.get(key)) !== null) return;
   // Marked once the push is sent or queued: a refused push is sent again by retryPushes.
   try {
-    await pushOrQueue(env, quietPriority(newListingPush(listing, matched), quiet), now, fetcher);
+    const ref = await prices();
+    const price = ref ? priceLine(priceCheck(ref, listing)) : null;
+    await pushOrQueue(env, quietPriority(newListingPush(listing, matched, price), quiet), now, fetcher);
   } catch (err) {
     console.error(`new-listing push failed: ${err}`);
   }

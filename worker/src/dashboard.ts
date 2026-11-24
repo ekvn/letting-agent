@@ -4,6 +4,7 @@ import { dispatchWorkflow } from "./github";
 import { push, pushErrorText, PUSH_ERROR_KEY, PUSH_LAST_ERROR_KEY, PUSH_RETRY_KEY, type PushError } from "./notify";
 import { pausedUntil } from "./backoff";
 import { relayTimes } from "./relay";
+import { priceReference } from "./price";
 import { TIMEZONES } from "./notifyRules";
 import { startSendNow } from "./sendnow";
 import { Budget, fillPrices, place, postcodePlace, reverse, snapshotListings, withAgentFacts, type MapListing } from "./geo";
@@ -135,6 +136,8 @@ export async function overview(env: Env, mode: Mode = "live") {
   return {
     mode,
     enabled: (await env.STATE.get("ENABLED")) !== "false",
+    // Medians of rent per m² per postcode, for the price check on the cards and in the sheet.
+    price_ref: await priceReference(env).catch(() => null),
     // A push ntfy refused (live only); cleared by the next push that gets through.
     push_error: mode === "live" ? await pushError(env) : null,
     push_waiting: mode === "live" ? ((await env.STATE.get<unknown[]>(PUSH_RETRY_KEY, "json")) ?? []).length : 0,

@@ -516,3 +516,8 @@ label > input, label > select, label > textarea { width: 100%; }
 .lcard .when { color: var(--muted); font-size: 13.5px; }
 .lcard { transition: transform .2s ease, border-color .15s; }
 .lcard:hover { border-color: var(--line-strong); }
+
+/* price check: rent per m² against the area's median; always words, colour only underlines them */
+.price-check { justify-self: start; font-size: 13px; font-weight: 550; color: var(--muted); }
+.price-check.under { color: var(--ok-text); }
+.price-check.over { color: var(--warn-text); }
