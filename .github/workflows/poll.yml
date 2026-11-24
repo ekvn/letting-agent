@@ -1,5 +1,7 @@
 # Fetches the list page of sites that limit Cloudflare's shared addresses (discover.via: github
 # in the source) and posts it to the Worker, which handles it like a page it fetched itself.
+# It also fetches up to three of those sites' listing pages per run whose price (rent and aconto)
+# the map is missing.
 # The Worker says which sites to fetch, leaves out a site that asked for a pause, and pushes a
 # warning if this workflow stops running. See worker/src/relay.ts.
 name: poll
@@ -38,4 +40,18 @@ jobs:
             curl -fsS --max-time 60 -X POST -H "$auth" -H "Content-Type: text/plain; charset=utf-8" \
               -H "X-Relay-Status: $status" -H "X-Relay-Retry-After: $retry" \
               --data-binary @page "$WORKER_URL/api/relay/$name" | jq -c '{source, status, listings, triggered, until, error}'
+          done
+          # A few listing pages whose price (rent and aconto) the map is missing; a pause stops the rest.
+          ua=$(jq -r '.sources[0].user_agent // empty' targets.json)
+          jq -c '.pages[]?' targets.json | while read -r p; do
+            src=$(jq -r .source <<<"$p"); id=$(jq -r .id <<<"$p"); url=$(jq -r .url <<<"$p")
+            : > page; : > headers
+            sleep 2
+            status=$(curl -sS --max-time 60 --compressed -A "$ua" -H "Accept: text/html,*/*" -D headers -o page -w '%{http_code}' "$url") || true
+            retry=$(grep -i '^retry-after:' headers | tail -1 | cut -d: -f2- | tr -d ' \r' || true)
+            echo "$src $id: HTTP $status"
+            curl -fsS --max-time 60 -X POST -H "$auth" -H "Content-Type: text/plain; charset=utf-8" \
+              -H "X-Relay-Status: $status" -H "X-Relay-Retry-After: $retry" -H "X-Relay-Id: $id" \
+              --data-binary @page "$WORKER_URL/api/relay/$src/page" | jq -c '{rent, utilities, ok}'
+            if [ "$status" = "429" ] || [ -n "$retry" ]; then break; fi
           done

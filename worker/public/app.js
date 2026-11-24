@@ -1067,10 +1067,13 @@ function mapMatch(sx, l) {
   check(l.rooms, sx.min_rooms, sx.max_rooms, "værelser", n);
   check(l.rent, sx.min_rent, sx.max_rent, "husleje", kr);
   if (sx.max_total_rent != null) {
-    // The total incl. utilities when the agent has read it; else the rent alone, which can only rule a listing out.
+    // The total incl. aconto when it is known. Else the rent alone can only rule a listing out:
+    // under the limit it might still be over it once aconto is added, so it is "might match", not a match.
     if (typeof l.total_rent === "number") check(l.total_rent, null, sx.max_total_rent, "husleje i alt", kr);
-    else if (typeof l.rent === "number") { if (l.rent > sx.max_total_rent) no.push(`${tr("husleje")} ${kr(l.rent)} ${tr("over")} ${kr(sx.max_total_rent)}`); }
-    else unknown.push(tr("husleje"));
+    else if (typeof l.rent === "number") {
+      if (l.rent > sx.max_total_rent) no.push(`${tr("husleje")} ${kr(l.rent)} ${tr("over")} ${kr(sx.max_total_rent)}`);
+      else unknown.push(tr("aconto"));
+    } else unknown.push(tr("husleje"));
   }
   if (no.length) return { state: "no", why: no };
   if (unknown.length) return { state: "maybe", why: unknown };

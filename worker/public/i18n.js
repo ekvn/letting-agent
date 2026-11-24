@@ -352,6 +352,7 @@ const EN = {
   "størrelse": "size",
   "værelser": "rooms",
   "husleje": "rent",
+  "aconto": "utilities",
   "husleje i alt": "total rent",
   "under": "below",
   "over": "above",

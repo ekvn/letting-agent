@@ -1,4 +1,6 @@
 import { pausedUntil } from "./backoff";
+import type { DetailConfig } from "./detail";
+import { Budget, detailUrl, fillPrices, readListingPage, snapshotListings, withAgentFacts } from "./geo";
 import { recordFailure, runSource, viaGithub, type SourceResult } from "./index";
 import { DEFAULT_USER_AGENT } from "./useragent";
 import { loadSources } from "./settings";
@@ -17,15 +19,58 @@ import type { Env, SourceConfig } from "./types";
 export const RELAY_STALE_MINUTES = 45;
 const beatKey = (source: string) => `relay:${source}`;
 
-/** GET /api/relay: what the workflow should fetch now (sites that asked for a pause are left out). */
+/** Listing pages read per run for the map's missing prices (rent and aconto), per site. */
+export const RELAY_PAGES = 3;
+
+/**
+ * GET /api/relay: what the workflow should fetch now (sites that asked for a pause are left out):
+ * each site's list page, and a few listing pages whose price the map is missing (the Worker cannot
+ * read them itself, for the same reason it cannot read the list).
+ */
 export async function relayTargets(env: Env, now = new Date()) {
-  if ((await env.STATE.get("ENABLED")) === "false") return [];
-  const out: { name: string; url: string; user_agent: string }[] = [];
+  const none = { sources: [] as { name: string; url: string; user_agent: string }[], pages: [] as { source: string; id: string; url: string }[] };
+  if ((await env.STATE.get("ENABLED")) === "false") return none;
+  const relayed: SourceConfig[] = [];
   for (const s of (await loadSources(env)).filter((x) => x.enabled && viaGithub(x))) {
-    if (await pausedUntil(env, s.name, now)) continue;
-    out.push({ name: s.name, url: s.discover.url, user_agent: env.USER_AGENT ?? DEFAULT_USER_AGENT });
+    if (!(await pausedUntil(env, s.name, now))) relayed.push(s);
+  }
+  const user_agent = env.USER_AGENT ?? DEFAULT_USER_AGENT;
+  const out = { sources: relayed.map((s) => ({ name: s.name, url: s.discover.url, user_agent })), pages: none.pages };
+  if (!relayed.length) return out;
+  const { listings } = await snapshotListings(env, relayed);
+  await withAgentFacts(env, listings);
+  const waiting = await fillPrices(env, listings, relayed, new Budget(0)); // nothing fetched: only says which are missing
+  for (const s of relayed) {
+    const cfg = s.detail as DetailConfig | undefined;
+    if (!cfg) continue;
+    for (const l of waiting.filter((w) => w.source === s.name).slice(0, RELAY_PAGES)) {
+      out.pages.push({ source: s.name, id: l.id, url: detailUrl(cfg, l.url, l.id) });
+    }
   }
   return out;
+}
+
+/** POST /api/relay/<source>/page: a listing page GitHub fetched (X-Relay-Id), read like the Worker's own fill would. */
+export async function receiveRelayPage(env: Env, name: string, request: Request) {
+  const source = (await loadSources(env)).find((s) => s.name === name && s.enabled && viaGithub(s));
+  const cfg = source?.detail as DetailConfig | undefined;
+  const id = request.headers.get("X-Relay-Id") ?? "";
+  if (!source || !cfg || !id) return null;
+  const page = await relayedResponse(request);
+  return readListingPage(env, name, id, "", cfg, (async () => {
+    if (!page) throw new Error("GitHub kunne ikke hente siden");
+    return page;
+  }) as typeof fetch);
+}
+
+/** The site's answer as GitHub got it: X-Relay-Status, X-Relay-Retry-After and the body. Null when GitHub got no answer. */
+async function relayedResponse(request: Request): Promise<Response | null> {
+  const status = Number(request.headers.get("X-Relay-Status") ?? "0");
+  if (!(status >= 200 && status <= 599)) return null;
+  const headers = new Headers();
+  const retry = request.headers.get("X-Relay-Retry-After");
+  if (retry) headers.set("Retry-After", retry);
+  return new Response(status === 204 || status === 304 ? null : await request.text(), { status, headers });
 }
 
 /**
@@ -37,16 +82,12 @@ export async function receiveRelay(env: Env, name: string, request: Request, now
   if (!source) return null;
   await env.DB.prepare("INSERT INTO heartbeat (cron, at) VALUES (?1, ?2) ON CONFLICT (cron) DO UPDATE SET at = excluded.at")
     .bind(beatKey(name), now.toISOString()).run();
-  const status = Number(request.headers.get("X-Relay-Status") ?? "0");
-  if (!(status >= 200 && status <= 599)) {
+  const page = await relayedResponse(request);
+  if (!page) {
     const message = "GitHub kunne ikke hente siden";
     await recordFailure(env, source, message, now, fetcher);
     return { source: name, status: "error", error: message };
   }
-  const headers = new Headers();
-  const retry = request.headers.get("X-Relay-Retry-After");
-  if (retry) headers.set("Retry-After", retry);
-  const page = new Response(status === 204 || status === 304 ? null : await request.text(), { status, headers });
   // The same handling as a page the Worker fetched itself; every other request goes out as usual.
   const relayed = (async (input: RequestInfo | URL, init?: RequestInit) =>
     String(input) === source.discover.url ? page : fetcher(input, init)) as typeof fetch;

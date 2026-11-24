@@ -1,4 +1,4 @@
-import { receiveRelay, relayTargets } from "./relay";
+import { receiveRelay, receiveRelayPage, relayTargets } from "./relay";
 import { startSendNow, verifyApplyLink } from "./sendnow";
 import { envFor, modeFrom, type Mode } from "./mode";
 import { getSetting, isSettingKey, loadSources, putSetting, VALIDATORS } from "./settings";
@@ -213,8 +213,14 @@ export async function handleApi(request: Request, liveEnv: Env, now = new Date()
 
   // List pages that GitHub Actions fetches for the Worker (src/relay.ts, .github/workflows/poll.yml).
   if (url.pathname === "/api/relay" && request.method === "GET") {
-    if (mode !== "live") return json({ sources: [] });
-    return json({ sources: await relayTargets(env, now) });
+    if (mode !== "live") return json({ sources: [], pages: [] });
+    return json(await relayTargets(env, now));
+  }
+  const relayPage = url.pathname.match(/^\/api\/relay\/([a-z0-9_-]{1,60})\/page$/);
+  if (relayPage && request.method === "POST") {
+    if (mode !== "live") return sandboxOnly();
+    const facts = await receiveRelayPage(env, relayPage[1], request);
+    return facts ? json(facts) : json({ error: "not a listing page fetched via GitHub" }, 404);
   }
   const relay = url.pathname.match(/^\/api\/relay\/([a-z0-9_-]{1,60})$/);
   if (relay && request.method === "POST") {

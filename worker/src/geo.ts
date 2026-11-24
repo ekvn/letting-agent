@@ -224,8 +224,12 @@ export async function fillPrices(env: Env, listings: MapListing[], sources: Sour
 }
 
 /** Reads one listing page and stores its rent and utilities (page_facts). Never throws: a failed read is stored as such. */
+/** The page the adapter's `detail` rules read for a listing (its own page unless detail.url says otherwise). */
+export const detailUrl = (cfg: DetailConfig, listingUrl: string, id: string) =>
+  (cfg.url ?? "{url}").replace("{url}", listingUrl).replace("{id}", encodeURIComponent(id));
+
 export async function readListingPage(env: Env, source: string, id: string, listingUrl: string, cfg: DetailConfig, fetcher: typeof fetch = fetch) {
-  const url = (cfg.url ?? "{url}").replace("{url}", listingUrl).replace("{id}", encodeURIComponent(id));
+  const url = detailUrl(cfg, listingUrl, id);
   let rent: number | null = null, utilities: number | null = null, ok = 0;
   try {
     const res = await fetcher(url, { headers: { "User-Agent": env.USER_AGENT ?? DEFAULT_USER_AGENT, Accept: "text/html,*/*" } });
