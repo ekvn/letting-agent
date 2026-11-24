@@ -103,6 +103,7 @@ export function validateSources(value: unknown): string[] {
       errors.push(`${at}: discover.url er ikke en gyldig URL`);
     }
     if (d.type !== "json" && d.type !== "html") errors.push(`${at}: discover.type skal være json eller html`);
+    if (d.via !== undefined && d.via !== "worker" && d.via !== "github") errors.push(`${at}: discover.via skal være worker eller github`);
     if (d.type === "html" && !d.item_selector) errors.push(`${at}: html kræver item_selector`);
     if (d.type === "json" && !d.items_path) errors.push(`${at}: json kræver items_path`);
     if (!d.fields || typeof d.fields !== "object" || !("id" in d.fields)) errors.push(`${at}: fields skal have id`);

@@ -17,6 +17,11 @@ export interface DiscoverConfig {
   url: string;
   /** Cron expression this source is polled on (must be one of wrangler.jsonc's triggers). */
   cron?: string;
+  /**
+   * "github": the list page is fetched by GitHub Actions (.github/workflows/poll.yml, every 10
+   * minutes) and posted to the Worker, for a site that limits Cloudflare's shared addresses.
+   */
+  via?: "worker" | "github";
   format?: "json" | "remix-deferred";
   items_path?: string;
   item_selector?: string;

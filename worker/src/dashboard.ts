@@ -3,6 +3,7 @@ import { DEMO_SUGGEST_DELAY_MS, demoSuggestion, demoTest, isDemoUrl } from "./de
 import { dispatchWorkflow } from "./github";
 import { push, pushErrorText, PUSH_ERROR_KEY, type PushError } from "./notify";
 import { pausedUntil } from "./backoff";
+import { relayTimes } from "./relay";
 import { TIMEZONES } from "./notifyRules";
 import { startSendNow } from "./sendnow";
 import { Budget, fillPrices, place, postcodePlace, reverse, snapshotListings, withAgentFacts, type MapListing } from "./geo";
@@ -46,7 +47,7 @@ const OUTCOME_BUCKET = `CASE kind
 async function lastCheck(env: Env, mode: Mode): Promise<string | null> {
   if (mode === "demo") return new Date().toISOString();
   try {
-    const row = await env.DB.prepare("SELECT MAX(at) AS at FROM heartbeat").first<{ at: string | null }>();
+    const row = await env.DB.prepare("SELECT MAX(at) AS at FROM heartbeat WHERE cron NOT LIKE 'relay:%'").first<{ at: string | null }>();
     return row?.at ?? null;
   } catch {
     return null;
@@ -99,6 +100,7 @@ export async function overview(env: Env, mode: Mode = "live") {
     ).all(),
   ]);
 
+  const relayed = await relayTimes(env);
   const active = await Promise.all(
     sources.map(async (s) => {
       const state = await env.STATE.get<SourceState>(`state:${s.name}`, "json");
@@ -117,6 +119,8 @@ export async function overview(env: Env, mode: Mode = "live") {
         open: entries.filter(isOpenNow).length,
         failures,
         paused_until,
+        via: s.discover.via === "github" ? "github" : "worker",
+        relayed_at: relayed.get(s.name) ?? null, // when GitHub last posted the page (via: github)
       };
     }),
   );

@@ -300,7 +300,8 @@ export async function backfill(env: Env, fetcher: typeof fetch = fetch, opts = {
   await withAgentFacts(env, listings);
   // A site that asked for a pause gets no listing-page requests either.
   const asking: SourceConfig[] = [];
-  for (const s of sources) if (!(await pausedUntil(env, s.name))) asking.push(s);
+  // Nor does a site fetched via GitHub: it limits Cloudflare's addresses, so its listing pages are not read from here.
+  for (const s of sources) if (s.discover.via !== "github" && !(await pausedUntil(env, s.name))) asking.push(s);
   const prices = (await fillPrices(env, listings, asking, new Budget(opts.prices), fetcher)).length;
   const profile = (await getSetting<{ country?: string }>(env, "profile"))?.value;
   const country = /^[a-z]{2}$/.test(profile?.country ?? "") ? profile!.country! : "dk";

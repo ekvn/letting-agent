@@ -8,11 +8,12 @@ import { push } from "./notify";
 import { isQuiet, matchingRules, newListingPush, quietPriority, type NotifyPrefs } from "./notifyRules";
 import { backfill, BACKFILL_CRON, saveSnapshot } from "./geo";
 import { pausedUntil, pauseFor, startPause } from "./backoff";
+import { checkRelays } from "./relay";
 import { SOURCES } from "./sources.generated";
 import { diff, epochDay, type SourceState } from "./state";
 import type { Env, Listing, SourceConfig } from "./types";
 
-const DEFAULT_USER_AGENT = "bolig-agent/0.1 (low-volume personal rental watcher)";
+export const DEFAULT_USER_AGENT = "bolig-agent/0.1 (low-volume personal rental watcher)";
 const FAILURE_ALERT_AT = 5; // consecutive failed runs (= minutes) before a push
 const FAILURE_REALERT_EVERY = 60;
 
@@ -56,20 +57,7 @@ export async function runSource(
     if (listings.length === 0) throw new Error("no listings parsed");
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    const failures = Number((await env.STATE.get(failKey)) ?? "0") + 1;
-    await env.STATE.put(failKey, String(failures));
-    if (failures === FAILURE_ALERT_AT || (failures > FAILURE_ALERT_AT && failures % FAILURE_REALERT_EVERY === 0)) {
-      const prefs = await notifyPrefs(env);
-      if (prefs.notify.on_site_errors !== false) {
-        await push(env, quietPriority({
-          title: `Lejebolig agent: ${source.name} fejler`,
-          message: `${failures} fejl i træk: ${message}`,
-          click: source.discover.url,
-          tags: ["warning"],
-          priority: 4,
-        }, isQuiet(prefs.notify.quiet_hours, prefs.country, now)), fetcher);
-      }
-    }
+    await recordFailure(env, source, message, now, fetcher);
     return { source: source.name, status: "error", error: message };
   }
 
@@ -146,8 +134,32 @@ async function notifyNewListing(env: Env, listing: Listing, prefs: NotifyPrefs, 
 }
 
 /** Sources polled on this cron trigger. Each trigger runs as its own invocation (own CPU budget). */
+/** Counts a failed check and pushes at 5 in a row, then every 60 (unless the user turned it off). */
+export async function recordFailure(env: Env, source: SourceConfig, message: string, now: Date, fetcher: typeof fetch = fetch) {
+  const failKey = `fail:${source.name}`;
+  const failures = Number((await env.STATE.get(failKey)) ?? "0") + 1;
+  await env.STATE.put(failKey, String(failures));
+  if (failures === FAILURE_ALERT_AT || (failures > FAILURE_ALERT_AT && failures % FAILURE_REALERT_EVERY === 0)) {
+    const prefs = await notifyPrefs(env);
+    if (prefs.notify.on_site_errors !== false) {
+      await push(env, quietPriority({
+        title: `Lejebolig agent: ${source.name} fejler`,
+        message: `${failures} fejl i træk: ${message}`,
+        click: source.discover.url,
+        tags: ["warning"],
+        priority: 4,
+      }, isQuiet(prefs.notify.quiet_hours, prefs.country, now)), fetcher);
+    }
+  }
+  return failures;
+}
+
+/** A source whose list page GitHub Actions fetches for the Worker (src/relay.ts). */
+export const viaGithub = (s: SourceConfig) => s.discover.via === "github";
+
 export function sourcesForCron(cron: string | undefined, sources = SOURCES): SourceConfig[] {
-  return cron === undefined ? sources : sources.filter((s) => (s.discover.cron ?? DEFAULT_CRON) === cron);
+  const own = sources.filter((s) => !viaGithub(s));
+  return cron === undefined ? own : own.filter((s) => (s.discover.cron ?? DEFAULT_CRON) === cron);
 }
 
 /** "Last checked" for the dashboard: one D1 row per cron trigger (KV allows too few writes for this). */
@@ -161,7 +173,7 @@ async function beat(env: Env, cron: string, now: Date) {
 }
 
 export async function runAll(env: Env, now: Date, fetcher: typeof fetch = fetch, sources?: SourceConfig[], cron = "manual") {
-  sources ??= await loadSources(env);
+  sources ??= (await loadSources(env)).filter((s) => !viaGithub(s));
   if ((await env.STATE.get("ENABLED")) === "false") {
     console.log("kill switch: ENABLED=false in KV, skipping run");
     return [];
@@ -187,8 +199,11 @@ export default {
           console.log(JSON.stringify({ backfill: await backfill(env) }));
           return;
         }
-        const sources = sourcesForCron(controller.cron, await loadSources(env));
-        await runAll(env, new Date(controller.scheduledTime), fetch, sources, controller.cron);
+        const all = await loadSources(env);
+        const now = new Date(controller.scheduledTime);
+        await runAll(env, now, fetch, sourcesForCron(controller.cron, all), controller.cron);
+        // Every 5 minutes: is GitHub still fetching the sites it fetches for us?
+        if (controller.cron === "*/5 * * * *") await checkRelays(env, all, now);
       })(),
     );
   },

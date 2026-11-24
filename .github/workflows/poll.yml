@@ -1,0 +1,41 @@
+# Fetches the list page of sites that limit Cloudflare's shared addresses (discover.via: github
+# in the source) and posts it to the Worker, which handles it like a page it fetched itself.
+# The Worker says which sites to fetch, leaves out a site that asked for a pause, and pushes a
+# warning if this workflow stops running. See worker/src/relay.ts.
+name: poll
+
+on:
+  schedule:
+    - cron: "3-59/10 * * * *" # every 10 minutes, off the busy full hour (GitHub may still delay it)
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: poll
+  cancel-in-progress: false
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch list pages for the Worker
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$WORKER_URL" ] || [ -z "$AGENT_TOKEN" ]; then echo "WORKER_URL or AGENT_TOKEN is not set"; exit 0; fi
+          auth="Authorization: Bearer $AGENT_TOKEN"
+          curl -fsS --max-time 30 -H "$auth" "$WORKER_URL/api/relay" > targets.json
+          jq -c '.sources[]' targets.json | while read -r s; do
+            name=$(jq -r .name <<<"$s"); url=$(jq -r .url <<<"$s"); ua=$(jq -r .user_agent <<<"$s")
+            : > page; : > headers
+            status=$(curl -sS --max-time 60 --compressed -A "$ua" -H "Accept: */*" -D headers -o page -w '%{http_code}' "$url") || true  # "000" when the site cannot be reached
+            retry=$(grep -i '^retry-after:' headers | tail -1 | cut -d: -f2- | tr -d ' \r' || true)
+            echo "$name: HTTP $status, $(wc -c < page) bytes${retry:+, Retry-After $retry}"
+            curl -fsS --max-time 60 -X POST -H "$auth" -H "Content-Type: text/plain; charset=utf-8" \
+              -H "X-Relay-Status: $status" -H "X-Relay-Retry-After: $retry" \
+              --data-binary @page "$WORKER_URL/api/relay/$name" | jq -c '{source, status, listings, triggered, until, error}'
+          done

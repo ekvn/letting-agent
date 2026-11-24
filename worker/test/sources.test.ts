@@ -29,11 +29,11 @@ describe("heimstaden", () => {
     expect(ls.every((l) => l.id && l.rent && l.m2 && l.rooms)).toBe(true);
   });
 
-  it("is polled every 5 minutes, the others every minute", () => {
+  it("is fetched via GitHub, the others every minute", () => {
     const dk = CATALOG.dk.sources;
-    expect(sourcesForCron("*/5 * * * *", dk).map((s) => s.name)).toEqual(["heimstaden"]);
+    expect(sourcesForCron("*/5 * * * *", dk).map((s) => s.name)).toEqual([]);
     expect(sourcesForCron("* * * * *", dk).map((s) => s.name)).toEqual(["capitalbolig", "cej", "cityapartment", "kereby"]);
-    expect(sourcesForCron(undefined, dk)).toHaveLength(5);
+    expect(sourcesForCron(undefined, dk)).toHaveLength(4); // heimstaden: .github/workflows/poll.yml
     expect(sourcesForCron("*/5 * * * *", SOURCES).map((s) => s.name)).toContain("sato"); // 2 MB page
   });
 });

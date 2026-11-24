@@ -1,3 +1,4 @@
+import { receiveRelay, relayTargets } from "./relay";
 import { startSendNow, verifyApplyLink } from "./sendnow";
 import { envFor, modeFrom, type Mode } from "./mode";
 import { getSetting, isSettingKey, loadSources, putSetting, VALIDATORS } from "./settings";
@@ -210,6 +211,17 @@ export async function handleApi(request: Request, liveEnv: Env, now = new Date()
   }
   const sandboxOnly = () => json({ error: `only allowed in demo or test mode, not ${mode}` }, 403);
 
+  // List pages that GitHub Actions fetches for the Worker (src/relay.ts, .github/workflows/poll.yml).
+  if (url.pathname === "/api/relay" && request.method === "GET") {
+    if (mode !== "live") return json({ sources: [] });
+    return json({ sources: await relayTargets(env, now) });
+  }
+  const relay = url.pathname.match(/^\/api\/relay\/([a-z0-9_-]{1,60})$/);
+  if (relay && request.method === "POST") {
+    if (mode !== "live") return sandboxOnly();
+    const result = await receiveRelay(env, relay[1], request, now);
+    return result ? json(result) : json({ error: "not a source fetched via GitHub" }, 404);
+  }
   if (url.pathname === "/api/config" && request.method === "GET") {
     // Read-only for the agent. null means "not set in the dashboard": use secrets/repo files.
     const [profile, message] = await Promise.all([getSetting(env, "profile"), getSetting(env, "message")]);

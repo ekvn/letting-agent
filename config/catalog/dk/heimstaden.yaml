@@ -8,6 +8,10 @@ discover:
   url: https://www.heimstaden.dk/ledige-lejeboliger/
   # The page lists every Heimstaden home in Denmark (~1.3 MB), so poll it less often.
   cron: "*/5 * * * *"
+  # Its firewall (Wordfence) limits Cloudflare's shared addresses ("Exceeded the maximum number
+  # of requests per minute for crawlers"), so GitHub Actions fetches the list for the Worker
+  # (.github/workflows/poll.yml, every 10 minutes). See notes/heimstaden.md.
+  via: github
   include_zip: ["1000-2999"]     # Greater Copenhagen only; other listings are ignored
   item_selector: a.rental-element
   fields:

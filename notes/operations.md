@@ -55,13 +55,14 @@ Sources saved in the dashboard live in D1. Changing a file in `config/catalog/` 
 - **Many new at once** (over `MAX_TRIGGERS_PER_RUN`, default 5): nothing is passed on, they are marked as seen, and a push is sent. It usually means the page or its ids changed.
 - **Failures:** 5 failed runs in a row on a source give a push (then one per hour). An empty list counts as a failure, so a changed page does not make every listing look new.
 - **A failed dispatch** is retried the next minute.
+- **Sites fetched via GitHub** (`discover.via: github`, today Heimstaden): `.github/workflows/poll.yml` runs every 10 minutes (GitHub may delay it), asks the Worker which pages to fetch (`GET /api/relay`, a site that asked for a pause is left out), fetches each list page with the same User-Agent and posts it to `POST /api/relay/<source>` with the site's status and `Retry-After`. The Worker handles it exactly like a page it fetched itself. If GitHub has not posted a page for 45 minutes, the 5-minute cron counts a failed check, so the usual failure push arrives if the workflow stops (GitHub turns scheduled workflows off after 60 days without activity in the repository). Run it by hand with `gh workflow run poll.yml`. The map does not read such a site's listing pages from Cloudflare, so a missing price stays unknown there.
 
 ## Free-tier limits (check when deploying)
 - Gemini API free tier: free for e.g. `gemini-3.8-flash`. Per-minute/per-day limits are at https://aistudio.google.com/rate-limit (per project). The agent only calls the LLM for listings that pass the hard filters, so it is a few calls a day. Hitting the limit gives an error push.
 - The free tier is often busy (503 "high demand"). Every call therefore has a 60 s timeout and 3 attempts, and if `gemini-3.8-flash` fails, `gemini-3.5-flash-lite` is tried (change with `LLM_FALLBACK_MODEL`). The first live test on 2026-11-20 took 2 min 7 s from start to score, so expect minutes rather than seconds at times. In the EEA, Google's paid-tier data terms also apply to the free tier, so prompts are not used to improve their products (terms as of 2026-11-20).
 - Workers free: 100,000 requests/day and **10 ms CPU per invocation**. Parsing is designed to be cheap (JSON.parse, HTMLRewriter, YAML converted at build time), but CPU use has **not been measured** yet. Check "CPU time" in the Cloudflare dashboard after deploying.
 - KV free: 100,000 reads and 1,000 writes/day. The Worker reads about 7,000 times/day and only writes when something changes.
-- GitHub Actions: 2,000 free minutes/month for a private repository; one run takes about 1 minute. Unlimited for a public repository.
+- GitHub Actions: 2,000 free minutes/month for a private repository; one run takes about 1 minute. Unlimited for a public repository. `poll.yml` runs 144 times a day (about 10 s each, billed as 1 minute each), roughly 4,300 minutes a month, so in a private repository turn it off or fetch less often.
 
 ## Local
 ```bash

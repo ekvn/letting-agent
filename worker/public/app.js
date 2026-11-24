@@ -1832,7 +1832,10 @@ function renderSources() {
       el("td", {}, el("strong", {}, s.landlord || s.name), el("div", { class: "muted" }, s.name), el("a", { href: s.discover.url, target: "_blank", rel: "noopener", class: "muted" }, new URL(s.discover.url).host)),
       el("td", {}, mode),
       el("td", { class: "num" }, a.open ?? "–"),
-      el("td", {}, s.discover.cron === "*/5 * * * *" ? "hvert 5. min" : "hvert minut"),
+      el("td", {}, s.discover.via === "github"
+        ? el("span", { title: tr("GitHub Actions henter listen og sender den til Workeren, fordi siden begrænser Cloudflares adresser.") },
+          "hvert 10. min via GitHub", a.relayed_at ? el("div", { class: "muted small" }, `hentet ${ago(a.relayed_at)}`) : null)
+        : s.discover.cron === "*/5 * * * *" ? "hvert 5. min" : "hvert minut"),
       el("td", {}, el("label", { class: "check" }, el("input", { type: "checkbox", checked: s.enabled, onchange: async (ev) => { sources[i].enabled = ev.target.checked; await saveSetting("sources", sources, errBox); } }), "Aktiv")),
       el("td", {}, auto ? el("label", { class: "check" }, el("input", { type: "checkbox", checked: live.has(s.name), onchange: async (ev) => {
         const on = ev.target.checked; ev.target.checked = !on; await setLiveSource(s, on);
@@ -2014,7 +2017,8 @@ function openSourceEditor(index, original, suggestion) {
   // 1. basics
   const f = {
     landlord: inp(src.landlord), name: inp(src.name, { pattern: "[a-z0-9_-]+" }), url: inp(d.url),
-    cron: sel({ "* * * * *": "hvert minut", "*/5 * * * *": "hvert 5. minut (tunge sider)" }, d.cron || "* * * * *"),
+    cron: sel({ "* * * * *": "hvert minut", "*/5 * * * *": "hvert 5. minut (tunge sider)",
+      github: "hvert 10. minut via GitHub (sider, der begrænser Cloudflare)" }, d.via === "github" ? "github" : d.cron || "* * * * *"),
     zips: inp((d.include_zip || []).join(", "), { placeholder: "fx 1000-2999 (tom = alle)" }),
     enabled: el("input", { type: "checkbox", checked: src.enabled !== false }),
     type: sel({ html: "HTML-kort", json: "JSON" }, d.type || "html"),
@@ -2095,7 +2099,8 @@ function openSourceEditor(index, original, suggestion) {
     const out = structuredClone(src);
     out.name = f.name.value.trim(); out.landlord = f.landlord.value.trim(); out.enabled = f.enabled.checked;
     const disc = { ...out.discover, type: f.type.value, url: f.url.value.trim(), fields: {} };
-    if (f.cron.value === "* * * * *") delete disc.cron; else disc.cron = f.cron.value;
+    if (f.cron.value === "github") disc.via = "github";
+    else { delete disc.via; if (f.cron.value === "* * * * *") delete disc.cron; else disc.cron = f.cron.value; }
     const zips = list(f.zips.value); if (zips.length) disc.include_zip = zips; else delete disc.include_zip;
     if (f.type.value === "json") {
       delete disc.item_selector; disc.items_path = f.itemsPath.value.trim(); disc.format = f.format.value;
