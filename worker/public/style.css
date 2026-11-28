@@ -579,3 +579,14 @@ label > input, label > select, label > textarea { width: 100%; }
   #viewings td:nth-child(4) { grid-column: 2; grid-row: 1; justify-self: end; }
   #viewings td:nth-child(5) { grid-column: 2; grid-row: 2; justify-self: end; }
 }
+
+/* Ansøger: the master fields a website's form uses, ticked when filled in */
+.uses { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.uses li { display: grid; grid-template-columns: 22px minmax(170px, max-content) minmax(0, 1fr); gap: 10px; align-items: center; }
+.uses .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uses .tick { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; }
+.uses .tick.yes { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok-text); }
+.uses .tick.no { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad-text); }
+#applicant .template-strip { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+#applicant .template-strip .tpl { white-space: nowrap; }
+@media (max-width: 560px) { .uses li { grid-template-columns: 22px minmax(0, max-content) minmax(0, 1fr); } }

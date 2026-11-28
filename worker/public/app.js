@@ -566,7 +566,11 @@ function readiness(o) {
   const manual = sources.filter((s) => !auto.includes(s));
   const sending = auto.filter((s) => live.has(s.name));
   const a = prof.applicant;
-  const missingApplicant = a ? [["name", "navn"], ["email", "e-mail"], ["phone", "telefon"]].filter(([k]) => !String(a[k] || "").trim()).map(([, t]) => t) : null;
+  // Name, email and phone always; plus whatever the websites that send for real still miss (Ansøger's tabs).
+  const missingApplicant = a ? [...new Set([
+    ...[["name", "navn"], ["email", "e-mail"], ["phone", "telefon"]].filter(([k]) => !String(a[k] || "").trim()).map(([, t]) => t),
+    ...sending.flatMap((s) => missingFor(s, prof).filter((m) => !["Navn", "E-mail", "Telefon"].includes(m)).map((m) => `${m.toLowerCase()} (${s.landlord || s.name})`)),
+  ])] : null;
   const templates = templatesFrom(state.settings.message?.value);
   const placeholders = [...new Set(templates.flatMap((t) => t.text.match(/\[[^\]\n]{1,40}\]/g) || []))];
   const rules = prof.message_rules || [];
@@ -593,7 +597,7 @@ function readiness(o) {
       auto, live, manual: manual.map((s) => `${name(s)}: ${why(s).replace(/\.$/, "")}`) },
     { key: "applicant", ok: missingApplicant === null ? null : missingApplicant.length === 0, title: "Ansøger er udfyldt", fix: "settings/applicant",
       text: missingApplicant === null ? "Ikke udfyldt i dashboardet. Agenten bruger din GitHub-secret, hvis den findes."
-        : missingApplicant.length ? `Mangler: ${missingApplicant.join(", ")}.` : "Navn, e-mail og telefon er udfyldt." },
+        : missingApplicant.length ? `Mangler: ${missingApplicant.join(", ")}.` : "Stamdata og felterne til dine hjemmesider er udfyldt." },
     { key: "text", ok: !templates.length ? null : !placeholders.length && !tooLong.length, title: "Ansøgningsteksten er klar", fix: "settings/message",
       text: !templates.length ? "Ikke skrevet i dashboardet. Agenten bruger din GitHub-secret, hvis den findes; eksempelteksten sendes aldrig."
         : placeholders.length ? `Teksten har stadig pladsholdere: ${placeholders.join(", ")}.`
@@ -1625,45 +1629,164 @@ const KNOWN_CONFIRMATIONS = {
 };
 const CONFIRMATION_VALUE = { tenancy_takeover_by_date: "move_in_from", max_occupants: "household_size" };
 
-function renderApplicant() {
-  const p = currentProfile(), a = p.applicant || {}, b = p.booking || {}, conf = b.confirmations || {};
-  const errBox = el("p", { class: "errors full" });
-  const useListing = a.move_in_from === "listing" || !a.move_in_from;
-  const confRows = Object.entries({ ...KNOWN_CONFIRMATIONS, ...Object.fromEntries(Object.keys(conf).map((k) => [k, KNOWN_CONFIRMATIONS[k] || k])) })
-    .map(([id, text]) => el("label", { class: "check" }, el("input", { type: "checkbox", name: `conf_${id}`, checked: conf[id] !== undefined && conf[id] !== false }), `${text} `, el("span", { class: "muted" }, `(${id})`)));
-  const f = el("form", { class: "settings" },
-    field("Navn", el("input", { name: "name", value: a.name || "", autocomplete: "name" })),
-    field("E-mail", el("input", { name: "email", type: "email", value: a.email || "", autocomplete: "email" })),
-    field("Telefon", el("input", { name: "phone", value: a.phone || "", autocomplete: "tel" })),
-    field("Fødselsdato", el("input", { name: "birth_date", type: "date", value: a.birth_date || "" })),
-    field("Voksne i husstanden", el("input", { name: "adults", type: "number", min: 1, value: a.adults ?? 1 })),
-    field("Børn i husstanden", el("input", { name: "kids", type: "number", min: 0, value: a.kids ?? 0 })),
-    field("Husstand (bruges af nogle udlejere)", el("select", { name: "household" }, ...[["single", "Enkeltperson"], ["couple", "Par"], ["family", "Familie"], ["group", "Gruppe"]].map(([v, t]) => el("option", { value: v, selected: a.household === v ? "" : null }, t)))),
-    field("Beskæftigelse (bruges af nogle udlejere)", el("select", { name: "occupation" }, ...[["employed", "I arbejde"], ["student", "Studerende"], ["unemployed", "Ledig"], ["retired", "Pensioneret"]].map(([v, t]) => el("option", { value: v, selected: a.occupation === v ? "" : null }, t)))),
-    ...["children", "pets", "shareable", "parking"].map((k) => el("label", { class: "check" }, el("input", { type: "checkbox", name: k, checked: a[k] }), { children: "Hjemmeboende børn", pets: "Kæledyr", shareable: "Søger delebolig", parking: "Søger parkering" }[k])),
-    el("label", { class: "check full" }, el("input", { type: "checkbox", name: "use_listing", checked: useListing }), "Overtagelsesdato: brug altid datoen i annoncen"),
-    field("…ellers tidligst denne dato", el("input", { name: "move_in_from", type: "date", value: useListing ? "" : a.move_in_from })),
-    field("Foretrukket tidspunkt for fremvisning", el("input", { name: "time", type: "time", step: 3600, value: b.time || "17:00" })),
-    el("div", { class: "full" }, el("p", { class: "muted" }, "Bekræftelser agenten må give på dine vegne, når en udlejer spørger. Et spørgsmål, der ikke er slået til her, stopper agenten med en push."), ...confRows),
-    errBox,
-    el("div", { class: "actions full" }, el("button", { class: "btn primary", type: "submit" }, "Gem ansøger")),
-  );
-  f.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const d = Object.fromEntries(new FormData(f));
-    const prof = currentProfile();
-    prof.applicant = { ...prof.applicant, name: d.name, email: d.email, phone: d.phone, birth_date: d.birth_date || undefined,
-      adults: num(d.adults), kids: num(d.kids), household: d.household, occupation: d.occupation,
-      children: f.elements.children.checked, pets: f.elements.pets.checked, shareable: f.elements.shareable.checked,
-      parking: f.elements.parking.checked, move_in_from: f.elements.use_listing.checked ? "listing" : d.move_in_from || "listing" };
-    const confirmations = {};
-    for (const id of Object.keys({ ...KNOWN_CONFIRMATIONS, ...(prof.booking?.confirmations || {}) })) {
-      if (f.elements[`conf_${id}`]?.checked) confirmations[id] = CONFIRMATION_VALUE[id] ?? true;
+// Master data: asked by most landlords, filled in once. Everything else is asked by one kind of form
+// and shown under that website's tab, generated from its adapter: the flow (agent/submit/*.py) and
+// any {applicant.…} templates in submit.fields. A value asked by several websites is stored once.
+const MASTER_FIELDS = [["name", "Navn", { autocomplete: "name" }], ["email", "E-mail", { type: "email", autocomplete: "email" }],
+  ["phone", "Telefon", { autocomplete: "tel" }], ["birth_date", "Fødselsdato", { type: "date" }],
+  ["adults", "Voksne i husstanden", { type: "number", min: 1 }], ["kids", "Børn i husstanden", { type: "number", min: 0 }]];
+const MASTER_LABEL = { ...Object.fromEntries(MASTER_FIELDS.map(([k, l]) => [k, l])), move_in_from: "Overtagelsesdato" };
+// What each built-in form asks for (must match agent/submit/boligio.py and jorato.py).
+const FLOW_NEEDS = {
+  boligio_contact: { uses: ["name", "email", "phone", "birth_date"], specific: ["household", "occupation", "details"] },
+  jorato_booking: { uses: ["name", "email", "phone", "adults", "kids", "move_in_from"], specific: ["booking_time", "confirmations"] },
+};
+const HOUSEHOLDS = [["single", "Enkeltperson"], ["couple", "Par"], ["family", "Familie"], ["group", "Gruppe"]];
+const OCCUPATIONS = [["employed", "I arbejde"], ["student", "Studerende"], ["unemployed", "Ledig"], ["retired", "Pensioneret"]];
+const DETAILS = { children: "Hjemmeboende børn", pets: "Kæledyr", shareable: "Søger delebolig", parking: "Søger parkering" };
+const humanKey = (k) => k.replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+/** What a website's form asks for: master fields it uses, and its own fields. */
+function siteNeeds(src) {
+  const sub = src.submit || {};
+  if (sub.mode !== "http") return { manual: true, reason: sub.mode === "llm" ? "LLM-forslag: agenten foreslår felterne, men sender ikke." : sub.reason || "Hjemmesiden har ingen formular, agenten kan udfylde." };
+  const spec = FLOW_NEEDS[sub.flow] || { uses: [], specific: [] };
+  const uses = new Set(spec.uses), custom = new Set();
+  for (const v of Object.values(sub.fields || {})) {
+    for (const m of String(v).matchAll(/\{([^{}]+)\}/g)) {
+      if (m[1] === "takeover_date") uses.add("move_in_from");
+      else if (m[1].startsWith("applicant.")) { const k = m[1].slice(10); if (k in MASTER_LABEL) uses.add(k); else custom.add(k); }
     }
-    prof.booking = { ...prof.booking, time: d.time || "17:00", day: "earliest", confirmations };
-    await saveSetting("profile", prof, errBox);
-  });
-  $("applicant").replaceChildren(...[notSavedNotice("profile", "Profilen"), privacyPromise(), f].filter(Boolean));
+  }
+  return { manual: false, uses: [...uses], specific: [...spec.specific, ...[...custom].map((k) => `custom:${k}`)] };
+}
+/** The fields a website needs that are still empty (master or its own). Details and confirmations are optional. */
+function missingFor(src, prof) {
+  const need = siteNeeds(src), a = prof.applicant || {};
+  if (need.manual) return [];
+  const empty = (v) => v === undefined || v === null || String(v).trim() === "";
+  return [...need.uses.filter((k) => k !== "move_in_from" && empty(a[k])).map((k) => MASTER_LABEL[k]),
+    ...need.specific.filter((k) => (k === "household" || k === "occupation" || k.startsWith("custom:")) && empty(a[k.replace("custom:", "")]))
+      .map((k) => (k === "household" ? "Husstand" : k === "occupation" ? "Beskæftigelse" : humanKey(k.slice(7))))];
+}
+
+let applicantTab = "master";
+function renderApplicant() {
+  const p = currentProfile(), a = p.applicant || {};
+  const sources = currentSources().filter((s) => s.enabled !== false);
+  const errBox = el("p", { class: "errors full" });
+  const tabs = [["master", "Stamdata", []], ...sources.map((s) => [s.name, s.landlord || s.name, missingFor(s, p)])];
+  if (!tabs.some(([k]) => k === applicantTab)) applicantTab = "master";
+  const strip = el("div", { class: "template-strip", role: "tablist", "aria-label": "Ansøger" }, ...tabs.map(([k, label, missing]) =>
+    el("button", { type: "button", role: "tab", class: "tpl", "aria-selected": String(k === applicantTab), "data-ro-ok": true, translate: k === "master" ? null : "no",
+      onclick: () => { applicantTab = k; renderApplicant(); } }, label,
+      missing.length ? el("span", { class: "badge warn", style: "margin-left:6px", translate: null }, `${missing.length} mangler`) : null)));
+
+  // Which websites use each value, so a shared one says so.
+  const usedBy = {};
+  for (const s of sources) {
+    const n = siteNeeds(s);
+    if (!n.manual) for (const k of [...n.uses, ...n.specific]) (usedBy[k] ??= []).push(s.landlord || s.name);
+  }
+  const shared = (k, here) => {
+    const others = (usedBy[k] || []).filter((x) => x !== here);
+    return others.length ? el("span", { class: "muted small", translate: "no" }, `${tr("Bruges også af")} ${others.join(", ")}`) : null;
+  };
+  const save = async (patch) => {
+    const prof = currentProfile();
+    patch(prof);
+    if (await saveSetting("profile", prof, errBox)) renderApplicant();
+  };
+
+  let body;
+  if (applicantTab === "master") {
+    const useListing = a.move_in_from === "listing" || !a.move_in_from;
+    const f = el("form", { class: "settings" },
+      el("p", { class: "muted full", style: "margin:0" }, "Oplysninger, de fleste udlejere spørger om. Du skriver dem én gang; hver hjemmeside bruger dem, den har brug for."),
+      ...MASTER_FIELDS.map(([k, label, attrs]) => field(label, el("input", { name: k, value: a[k] ?? (k === "adults" ? 1 : k === "kids" ? 0 : ""), ...attrs }))),
+      el("label", { class: "check full" }, el("input", { type: "checkbox", name: "use_listing", checked: useListing }), "Overtagelsesdato: brug altid datoen i annoncen"),
+      field("…ellers tidligst denne dato", el("input", { name: "move_in_from", type: "date", value: useListing ? "" : a.move_in_from })),
+      errBox,
+      el("div", { class: "actions full" }, el("button", { class: "btn primary", type: "submit" }, "Gem stamdata")));
+    f.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const d = Object.fromEntries(new FormData(f));
+      save((prof) => {
+        prof.applicant = { ...prof.applicant, name: d.name, email: d.email, phone: d.phone, birth_date: d.birth_date || undefined,
+          adults: num(d.adults), kids: num(d.kids), move_in_from: f.elements.use_listing.checked ? "listing" : d.move_in_from || "listing" };
+      });
+    });
+    body = [privacyPromise(), f];
+  } else {
+    const src = sources.find((s) => s.name === applicantTab), here = src.landlord || src.name, need = siteNeeds(src);
+    if (need.manual) {
+      body = [el("div", { class: "empty", style: "text-align:left" }, el("h3", { style: "margin-top:0" }, "Her søger du selv"),
+        el("p", { style: "margin:0", translate: "no" }, need.reason), el("p", { class: "muted", style: "margin:8px 0 0" }, "Agenten sender en push med linket, når der er en ny bolig. Den udfylder intet her."))];
+    } else {
+      const missing = missingFor(src, p);
+      const usesList = el("ul", { class: "uses" }, ...need.uses.map((k) => {
+        const v = k === "move_in_from" ? (a.move_in_from === "listing" || !a.move_in_from ? tr("datoen i annoncen") : a.move_in_from) : a[k];
+        const ok = v !== undefined && v !== null && String(v).trim() !== "";
+        return el("li", {}, el("span", { class: `tick ${ok ? "yes" : "no"}`, "aria-hidden": "true" }, ok ? "✓" : "✗"), el("span", {}, MASTER_LABEL[k]),
+          el("span", { class: "muted", translate: "no" }, !ok ? tr("mangler") : k === "birth_date" || (k === "move_in_from" && v !== tr("datoen i annoncen")) ? displayDate(v) : String(v)));
+      }));
+      const f = el("form", { class: "settings" });
+      const b = p.booking || {}, conf = b.confirmations || {};
+      for (const k of need.specific) {
+        if (k === "household") f.append(el("div", {}, field("Husstand", el("select", { name: "household" }, el("option", { value: "" }, "Vælg…"),
+          ...HOUSEHOLDS.map(([v, t]) => el("option", { value: v, selected: a.household === v ? "" : null }, t)))), shared(k, here)));
+        else if (k === "occupation") f.append(el("div", {}, field("Beskæftigelse", el("select", { name: "occupation" }, el("option", { value: "" }, "Vælg…"),
+          ...OCCUPATIONS.map(([v, t]) => el("option", { value: v, selected: a.occupation === v ? "" : null }, t)))), shared(k, here)));
+        else if (k === "details") f.append(el("div", { class: "full" }, el("p", { class: "muted", style: "margin:0 0 4px" }, "Sæt kryds ved det, der passer på dig:"),
+          ...Object.entries(DETAILS).map(([dk, t]) => el("label", { class: "check" }, el("input", { type: "checkbox", name: dk, checked: !!a[dk] }), t)), shared(k, here)));
+        else if (k === "booking_time") f.append(el("div", {}, field("Tidspunkt for fremvisning", el("input", { name: "time", type: "time", step: 3600, value: b.time || "17:00" })),
+          el("span", { class: "muted small" }, "Agenten booker den første ledige hverdag på dette tidspunkt."), shared(k, here)));
+        else if (k === "confirmations") f.append(el("div", { class: "full" },
+          el("p", { class: "muted", style: "margin:0 0 4px" }, "Spørgsmål, agenten må svare ja til på dine vegne. Et spørgsmål, der ikke er sat kryds ved, stopper agenten med en push."),
+          ...Object.entries({ ...KNOWN_CONFIRMATIONS, ...Object.fromEntries(Object.keys(conf).map((c) => [c, KNOWN_CONFIRMATIONS[c] || c])) })
+            .map(([id, text]) => el("label", { class: "check" }, el("input", { type: "checkbox", name: `conf_${id}`, checked: conf[id] !== undefined && conf[id] !== false }), text)),
+          shared(k, here)));
+        else if (k.startsWith("custom:")) {
+          const key = k.slice(7);
+          f.append(el("div", {}, field(humanKey(key), el("input", { name: `custom_${key}`, value: a[key] ?? "" })),
+            el("span", { class: "muted small" }, `${tr("Bruges i formularen som")} {applicant.${key}}`), shared(k, here)));
+        }
+      }
+      if (need.specific.length) {
+        f.append(errBox, el("div", { class: "actions full" }, el("button", { class: "btn primary", type: "submit" }, `Gem oplysninger til ${here}`)));
+        f.addEventListener("submit", (ev) => {
+          ev.preventDefault();
+          const d = Object.fromEntries(new FormData(f));
+          save((prof) => {
+            const next = { ...prof.applicant };
+            if (need.specific.includes("household")) next.household = d.household || undefined;
+            if (need.specific.includes("occupation")) next.occupation = d.occupation || undefined;
+            if (need.specific.includes("details")) for (const dk of Object.keys(DETAILS)) next[dk] = f.elements[dk].checked;
+            for (const k of need.specific.filter((x) => x.startsWith("custom:"))) next[k.slice(7)] = d[`custom_${k.slice(7)}`] || undefined;
+            prof.applicant = next;
+            if (need.specific.includes("booking_time") || need.specific.includes("confirmations")) {
+              const confirmations = {};
+              for (const id of Object.keys({ ...KNOWN_CONFIRMATIONS, ...(prof.booking?.confirmations || {}) })) {
+                if (f.elements[`conf_${id}`]?.checked) confirmations[id] = CONFIRMATION_VALUE[id] ?? true;
+              }
+              prof.booking = { ...prof.booking, day: "earliest",
+                ...(need.specific.includes("booking_time") ? { time: d.time || "17:00" } : {}),
+                ...(need.specific.includes("confirmations") ? { confirmations } : {}) };
+            }
+          });
+        });
+      }
+      body = [
+        missing.length ? el("p", { class: "notice", style: "margin:0" }, `${tr("Mangler, før agenten kan søge her")}: ${missing.map(tr).join(", ")}.`) : null,
+        el("div", {}, el("h3", { class: "sheet-h" }, "Fra dine stamdata"),
+          need.uses.length ? usesList : el("p", { class: "muted", style: "margin:0" }, "Formularen bruger ingen af dine stamdata."),
+          el("button", { class: "btn small", type: "button", style: "margin-top:8px", onclick: () => { applicantTab = "master"; renderApplicant(); } }, "Ret stamdata")),
+        el("div", {}, el("h3", { class: "sheet-h" }, `Kun til ${here}`),
+          need.specific.length ? f : el("p", { class: "muted", style: "margin:0" }, "Formularen spørger ikke om mere end dine stamdata.")),
+      ].filter(Boolean);
+    }
+  }
+  $("applicant").replaceChildren(...[notSavedNotice("profile", "Profilen"), strip, el("div", { class: "stack" }, ...body)].filter(Boolean));
 }
 
 function privacyPromise() {
