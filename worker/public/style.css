@@ -590,3 +590,10 @@ label > input, label > select, label > textarea { width: 100%; }
 #applicant .template-strip { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
 #applicant .template-strip .tpl { white-space: nowrap; }
 @media (max-width: 560px) { .uses li { grid-template-columns: 22px minmax(0, max-content) minmax(0, 1fr); } }
+
+/* Ansøger tabs: green tick in a green circle when everything is filled in, white cross in a red circle when not */
+#applicant .template-strip .tpl { display: inline-flex; align-items: center; gap: 7px; }
+.tab-mark { width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 800; line-height: 1; flex: none; }
+.tab-mark.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok-text); box-shadow: inset 0 0 0 1.5px var(--ok); }
+.tab-mark.bad { background: var(--bad); color: #fff; }

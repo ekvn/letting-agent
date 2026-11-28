@@ -374,6 +374,8 @@ const EN = {
   "aconto": "utilities",
   "Prischeck": "Price check",
   "Stamdata": "Basic details",
+  "Alt er udfyldt": "Everything is filled in",
+  "Mangler": "Missing",
   "Gem stamdata": "Save basic details",
   "Ret stamdata": "Edit basic details",
   "Fra dine stamdata": "From your basic details",

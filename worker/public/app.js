@@ -1675,12 +1675,19 @@ function renderApplicant() {
   const p = currentProfile(), a = p.applicant || {};
   const sources = currentSources().filter((s) => s.enabled !== false);
   const errBox = el("p", { class: "errors full" });
-  const tabs = [["master", "Stamdata", []], ...sources.map((s) => [s.name, s.landlord || s.name, missingFor(s, p)])];
+  // Stamdata is complete when name, email, phone and every basic detail a website's form uses are filled in.
+  const empty = (v) => v === undefined || v === null || String(v).trim() === "";
+  const masterUsed = new Set(["name", "email", "phone", ...sources.flatMap((s) => siteNeeds(s).uses || [])]);
+  const masterMissing = [...masterUsed].filter((k) => k !== "move_in_from" && empty(a[k])).map((k) => MASTER_LABEL[k]);
+  // [key, label, missing fields, or null for a website without a form (nothing to fill in, so no mark)]
+  const tabs = [["master", "Stamdata", masterMissing], ...sources.map((s) => [s.name, s.landlord || s.name, siteNeeds(s).manual ? null : missingFor(s, p)])];
   if (!tabs.some(([k]) => k === applicantTab)) applicantTab = "master";
+  const mark = (missing) => missing === null ? null : missing.length
+    ? el("span", { class: "tab-mark bad", role: "img", "aria-label": `${missing.length} mangler`, title: `${tr("Mangler")}: ${missing.map(tr).join(", ")}` }, "✕")
+    : el("span", { class: "tab-mark ok", role: "img", "aria-label": tr("Alt er udfyldt"), title: tr("Alt er udfyldt") }, "✓");
   const strip = el("div", { class: "template-strip", role: "tablist", "aria-label": "Ansøger" }, ...tabs.map(([k, label, missing]) =>
-    el("button", { type: "button", role: "tab", class: "tpl", "aria-selected": String(k === applicantTab), "data-ro-ok": true, translate: k === "master" ? null : "no",
-      onclick: () => { applicantTab = k; renderApplicant(); } }, label,
-      missing.length ? el("span", { class: "badge warn", style: "margin-left:6px", translate: null }, `${missing.length} mangler`) : null)));
+    el("button", { type: "button", role: "tab", class: "tpl", "aria-selected": String(k === applicantTab), "data-ro-ok": true,
+      onclick: () => { applicantTab = k; renderApplicant(); } }, mark(missing), el("span", { translate: k === "master" ? null : "no" }, label))));
 
   // Which websites use each value, so a shared one says so.
   const usedBy = {};
