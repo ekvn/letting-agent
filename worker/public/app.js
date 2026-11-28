@@ -1157,7 +1157,7 @@ async function showMap(id, input = null) {
   let m = maps[id];
   if (!m) {
     try { await loadLeaflet(); } catch (e) { box.replaceChildren(el("div", { class: "chart-empty" }, "Kortet kunne ikke hentes. Tjek din forbindelse, og prøv igen.")); return; }
-    const map = L.map(box, { scrollWheelZoom: false, tap: true, zoomControl: true }).setView([55.68, 12.565], 12);
+    const map = L.map(box, { scrollWheelZoom: false, tap: true, zoomControl: true, fadeAnimation: false }).setView([55.68, 12.565], 12);
     // OpenStreetMap tiles, toned down to grey in CSS (.leaflet-tile-pane), so the areas and listings stand out.
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin",
