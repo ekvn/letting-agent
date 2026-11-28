@@ -1685,9 +1685,22 @@ function renderApplicant() {
   const mark = (missing) => missing === null ? null : missing.length
     ? el("span", { class: "tab-mark bad", role: "img", "aria-label": `${missing.length} mangler`, title: `${tr("Mangler")}: ${missing.map(tr).join(", ")}` }, "✕")
     : el("span", { class: "tab-mark ok", role: "img", "aria-label": tr("Alt er udfyldt"), title: tr("Alt er udfyldt") }, "✓");
-  const strip = el("div", { class: "template-strip", role: "tablist", "aria-label": "Ansøger" }, ...tabs.map(([k, label, missing]) =>
-    el("button", { type: "button", role: "tab", class: "tpl", "aria-selected": String(k === applicantTab), "data-ro-ok": true,
-      onclick: () => { applicantTab = k; renderApplicant(); } }, mark(missing), el("span", { translate: k === "master" ? null : "no" }, label))));
+  // Two levels: Stamdata and Hjemmesider on top; under Hjemmesider, one smaller tab per website.
+  const siteTabs = tabs.slice(1);
+  const sitesMissing = siteTabs.some(([, , m]) => m && m.length);
+  const sitesMark = siteTabs.some(([, , m]) => m !== null) ? mark(sitesMissing ? siteTabs.flatMap(([, l, m]) => (m || []).map((x) => `${x} (${l})`)) : []) : null;
+  const onSites = applicantTab !== "master";
+  const firstSite = () => (siteTabs.find(([, , m]) => m && m.length) || siteTabs.find(([, , m]) => m !== null) || siteTabs[0])?.[0];
+  const strip = el("div", {},
+    el("div", { class: "template-strip", role: "tablist", "aria-label": "Ansøger" },
+      el("button", { type: "button", role: "tab", class: "tpl", "aria-selected": String(!onSites), "data-ro-ok": true,
+        onclick: () => { applicantTab = "master"; renderApplicant(); } }, mark(masterMissing), el("span", {}, "Stamdata")),
+      siteTabs.length ? el("button", { type: "button", role: "tab", class: "tpl", "aria-selected": String(onSites), "data-ro-ok": true,
+        onclick: () => { if (!onSites) { applicantTab = firstSite(); renderApplicant(); } } }, sitesMark, el("span", {}, "Hjemmesider"),
+        el("span", { class: "muted small" }, String(siteTabs.length))) : null),
+    onSites ? el("div", { class: "site-tabs", role: "tablist", "aria-label": "Hjemmesider" }, ...siteTabs.map(([k, label, missing]) =>
+      el("button", { type: "button", role: "tab", class: "site-tab", "aria-selected": String(k === applicantTab), "data-ro-ok": true,
+        onclick: () => { applicantTab = k; renderApplicant(); } }, mark(missing), el("span", { translate: "no" }, label)))) : null);
 
   // Which websites use each value, so a shared one says so.
   const usedBy = {};
