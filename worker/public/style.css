@@ -466,9 +466,13 @@ button.btn.icon-btn.on { color: var(--warn-text); background: color-mix(in srgb,
 .leaflet-tooltip.area-label::before { display: none; }
 .leaflet-tooltip.area-hint { font: 12px/1.3 var(--font); padding: 4px 8px; border-radius: 8px; }
 .leaflet-container .leaflet-control-attribution { font-size: 10px; }
-.map .leaflet-tile-pane { filter: grayscale(1) contrast(.85) brightness(1.06); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .map .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(.78) contrast(.9); } }
-:root[data-theme="dark"] .map .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(.78) contrast(.9); }
+/* The grey map: the filter sits on each tile, not on the tile pane. While the map pans or zooms, Leaflet
+   fades new tiles in as their own compositing layers, and a filter on the pane is then not applied to them
+   (they flashed in full colour). Leaflet's own grey (#ddd) behind tiles still loading is replaced too. */
+.map.leaflet-container { background: var(--line-soft); }
+.map .leaflet-tile { filter: grayscale(1) contrast(.85) brightness(1.06); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .map .leaflet-tile { filter: grayscale(1) invert(1) brightness(.78) contrast(.9); } }
+:root[data-theme="dark"] .map .leaflet-tile { filter: grayscale(1) invert(1) brightness(.78) contrast(.9); }
 @media (max-width: 720px) { #map-feed { height: 62vh; } .map { height: 340px; } }
 
 /* "what you missed", plain lists */
