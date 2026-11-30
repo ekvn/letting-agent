@@ -90,6 +90,10 @@ const ICONS = {
   ext: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   inbox: '<path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 1 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
+  hide: '<path d="M3 3l18 18"/><path d="M10.6 6.1A9.7 9.7 0 0 1 12 6c5 0 8.5 4.2 9.5 6-.4.8-1.3 2.1-2.6 3.3M6.5 7.6C4.6 8.9 3.2 10.7 2.5 12c1 1.8 4.5 6 9.5 6 1.6 0 3-.4 4.3-1"/><path d="M9.9 10a3 3 0 0 0 4.1 4.1"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
 };
 function icon(name, cls = "icon") {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -104,12 +108,12 @@ const sheet = $("sheet");
 sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.close(); }); // click on the backdrop
 /** A dialog: a bottom sheet on a phone, centred on a computer. Replaces confirm() and the old inline details. */
 function openSheet(title, body, actions = [], opts = {}) {
-  sheet.className = opts.wide ? "wide" : "";
-  sheet.replaceChildren(
-    el("div", { class: "sheet-head" }, el("h2", { id: "sheet-title", translate: opts.titleNoTr ? "no" : null }, title),
+  sheet.className = [opts.wide ? "wide" : "", opts.cls || ""].join(" ").trim();
+  sheet.replaceChildren(...[
+    opts.noHead ? null : el("div", { class: "sheet-head" }, el("h2", { id: "sheet-title", translate: opts.titleNoTr ? "no" : null }, title),
       el("button", { class: "x", type: "button", "aria-label": "Luk", "data-ro-ok": true, onclick: () => sheet.close() }, "×")),
     el("div", { class: "sheet-body" }, ...[body].flat().filter(Boolean)),
-    actions.length ? el("div", { class: "sheet-foot" }, ...actions) : null);
+    actions.length ? el("div", { class: "sheet-foot" }, ...actions) : null].filter(Boolean));
   if (!sheet.open) sheet.showModal();
   sheet.querySelector(".sheet-body").scrollTop = 0;
 }
@@ -942,30 +946,87 @@ function renderFeed() {
       el("button", { class: "btn", type: "button", "data-ro-ok": true, onclick: () => { feedLimit += 30; renderFeed(); } }, `Vis flere (${rows.length - feedLimit} mere)`)) : null);
 }
 
+/**
+ * The listing sheet: the photo as a hero with the street sign laid on it, then the price, the
+ * key facts, the agent's verdict (score against your threshold, your wishes), your own status as
+ * one-tap buttons, and the agent's history. Opened from a card, the map and the event list.
+ */
 async function openListing(l) {
   const timeline = el("ol", { class: "timeline" }, el("li", { class: "muted" }, "Henter forløbet…"));
-  const wishBox = el("div", { hidden: true });
-  const facts = [["Pris", l.total_rent ?? l.rent ? `${kr(l.total_rent ?? l.rent)} ${tr(l.total_rent != null ? "i alt pr. md." : "+ aconto pr. md.")}` : tr("ukendt")],
-    ["Størrelse", [l.m2 ? `${l.m2} m²` : null, l.rooms ? `${l.rooms} ${tr("vær.")}` : null].filter(Boolean).join(", ") || "–"],
-    ...(priceCheck(l) ? [["Prischeck", el("span", {}, el("span", { class: `price-check ${priceCheck(l).level}` }, priceLevel(priceCheck(l))), " ",
-      el("span", { class: "muted" }, priceDetail(priceCheck(l))))]] : []),
-    ["Område", l.zip || l.city ? el("span", { class: "plate" }, [l.zip, l.city].filter(Boolean).join(" ")) : "–"],
-    ["Ledig fra", l.available_from ? displayDate(l.available_from) : "–"],
-    ["Opdaget", when(l.detected_at)], ["Hjemmeside", l.source]];
+  const wishBox = el("div", { class: "ls-sec", hidden: true });
+  const place = [l.zip, l.city].filter(Boolean).join(" ");
+  const plate = place ? el("span", { class: "plate", translate: "no" }, place) : null;
+  const close = el("button", { class: "ls-close", type: "button", "aria-label": "Luk", "data-ro-ok": true, onclick: () => sheet.close() }, icon("x"));
+  const found = foundLabel(l.detected_at || l.updated_at);
+  const landlord = state.overview?.active?.find((a) => a.source === l.source)?.landlord || l.source;
+
+  // Hero: the photo with the sign on it, or a quiet band with the sign when there is no photo.
+  const hero = l.image
+    ? el("div", { class: "ls-hero" }, photo(l, "ls-photo"), close, plate)
+    : el("div", { class: "ls-hero bare" }, plate || el("span"), close);
+
+  // Price: the big number, what it covers, and how it compares.
+  const total = l.total_rent ?? null, price = total ?? l.rent;
+  const aconto = total !== null && l.rent ? total - l.rent : null;
+  const pc = priceCheck(l);
+  const priceBlock = el("div", { class: "ls-price" },
+    price == null ? el("span", { class: "big muted" }, "Husleje ukendt")
+      : el("span", { class: "big" }, kr(price), el("small", {}, total !== null ? " / md. i alt" : " / md. + aconto")),
+    aconto > 0 ? el("span", { class: "muted small" }, `${kr(l.rent)} ${tr("husleje")} + ${kr(aconto)} ${tr("aconto")}`) : null,
+    pc ? el("span", { class: "ls-pc" }, el("span", { class: `price-check ${pc.level}` }, priceLevel(pc)), " ", el("span", { class: "muted small" }, priceDetail(pc))) : null);
+
+  // "19. dec. 2026": short enough for a fact box.
+  const shortDate = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" }); };
+  // Key facts, label under the value.
+  const fact = (value, label) => value ? el("div", { class: "ls-fact" }, el("strong", { translate: "no" }, value), el("span", {}, label)) : null;
+  const facts = el("div", { class: "ls-facts" },
+    fact(l.m2 ? `${l.m2} m²` : null, "Størrelse"),
+    fact(l.rooms ? String(l.rooms) : null, "Værelser"),
+    fact(l.available_from ? shortDate(l.available_from) : null, "Ledig fra"));
+
+  const mapLink = l.address || place ? el("a", { class: "ls-link", href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([l.address, place].filter(Boolean).join(", "))}`,
+    target: "_blank", rel: "noopener noreferrer" }, icon("pin"), "Vis på kort") : null;
+  const head = el("div", { class: "ls-sec ls-head" },
+    el("h2", { id: "sheet-title", translate: "no" }, l.title || l.address || l.id),
+    l.address && l.address !== l.title ? el("p", { class: "ls-addr", translate: "no" }, l.address) : null,
+    el("p", { class: "ls-meta muted small" }, el("span", { translate: "no" }, landlord),
+      found ? el("span", { title: `${tr("Fundet")} ${found.full}` }, `${tr("Fundet")} ${when(l.detected_at || l.updated_at)}`) : null, mapLink),
+    priceBlock, facts.childElementCount ? facts : null);
+  facts.style.setProperty("--n", String(facts.childElementCount || 1));
+
+  // The agent's verdict: outcome, score against the threshold for applying, and why.
+  const minScore = state.settings?.profile?.value?.search?.min_score ?? 70;
+  const meter = l.score != null ? el("div", { class: "ls-score" },
+    el("div", { class: "ls-score-n" }, el("strong", {}, String(l.score)), el("span", { class: "muted" }, " / 100")),
+    el("div", { class: "ls-meter", role: "img", "aria-label": `${tr("Score")} ${l.score} ${tr("af 100. Søger automatisk fra")} ${minScore}` },
+      el("span", { class: `fill${l.score >= minScore ? " pass" : ""}`, style: `width:${Math.max(0, Math.min(100, l.score))}%` }),
+      el("span", { class: "mark", style: `left:${minScore}%`, title: `${tr("Søger automatisk fra")} ${minScore}` })),
+    el("span", { class: "muted small" }, `${tr("Søger automatisk fra")} ${minScore}`)) : null;
+  const verdict = el("div", { class: "ls-sec" }, el("h3", { class: "sheet-h" }, "Agentens vurdering"),
+    el("div", { class: "actions" }, ...stateLine(l).slice(0, 1),
+      l.outcome === "submitted" && l.seconds ? el("span", { class: "muted small" }, `${Math.round(l.seconds)} sek. efter opdagelse`) : null),
+    meter,
+    l.reason ? el("p", { class: "ls-reason", translate: "no" }, l.reason) : null);
+
+  // Your own status: one tap, saved at once.
+  const statusRow = READONLY ? null : el("div", { class: "chips ls-status", role: "group", "aria-label": "Udlejers svar" });
+  const drawStatus = () => statusRow?.replaceChildren(...Object.entries(LANDLORD).map(([v, t]) =>
+    el("button", { type: "button", class: "chip", "aria-pressed": String((l.landlord_status || "") === v),
+      onclick: async () => { const prev = l.landlord_status; l.landlord_status = v || null; drawStatus(); if (!(await setStatus(l, v))) { l.landlord_status = prev; drawStatus(); } } },
+      v ? t : "Intet svar endnu")));
+  drawStatus();
+
   openSheet(l.title || l.address || l.id, [
-    l.image ? photo(l, "sheet-photo-box") : null,
-    el("dl", { class: "kv" }, ...facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", { translate: ["Pris", "Størrelse", "Prischeck"].includes(k) ? null : "no" }, v)])),
-    el("div", {}, el("h3", { class: "sheet-h" }, "Resultat"),
-      el("div", { class: "actions" }, ...stateLine(l).slice(0, 1), l.score != null ? el("span", { class: "badge" }, `Score ${l.score}`) : null),
-      l.reason ? el("p", { translate: "no", style: "margin:8px 0 0" }, l.reason) : null),
-    wishBox,
-    READONLY ? null : field("Udlejers svar", statusSelect(l)),
-    el("div", {}, el("h3", { class: "sheet-h" }, "Forløb"), timeline),
-  ], [el("a", { class: "btn primary", href: l.url, target: "_blank", rel: "noopener" }, icon("ext"), "Åbn annoncen"),
+    hero, head, verdict, wishBox,
+    statusRow ? el("div", { class: "ls-sec" }, el("h3", { class: "sheet-h" }, "Udlejers svar"), statusRow) : null,
+    el("div", { class: "ls-sec" }, el("h3", { class: "sheet-h" }, "Forløb"), timeline),
+  ], [el("a", { class: "btn primary ls-main", href: l.url, target: "_blank", rel: "noopener" }, icon("ext"), "Åbn annoncen"),
     canSendNow(l) ? el("button", { class: "btn", type: "button", onclick: () => sendNow(l) }, "Send ansøgning nu") : null,
-    READONLY ? null : el("button", { class: "btn", type: "button", "aria-pressed": String(!!l.starred), onclick: () => { sheet.close(); markListing(l, { starred: !l.starred }); } }, l.starred ? "★ Fjern stjerne" : "☆ Stjernemarkér"),
-    READONLY ? null : el("button", { class: "btn", type: "button", onclick: () => { sheet.close(); markListing(l, { dismissed: !l.dismissed }); } }, l.dismissed ? "Vis igen" : "Skjul"),
-    el("button", { class: "btn", type: "button", "data-ro-ok": true, onclick: () => sheet.close() }, "Luk")].filter(Boolean), { titleNoTr: true });
+    READONLY ? null : el("button", { class: `btn icon-label${l.starred ? " on" : ""}`, type: "button", "aria-pressed": String(!!l.starred),
+      onclick: () => { sheet.close(); markListing(l, { starred: !l.starred }); } }, icon("star"), l.starred ? "Fjern stjerne" : "Stjernemarkér"),
+    READONLY ? null : el("button", { class: "btn icon-label", type: "button", onclick: () => { sheet.close(); markListing(l, { dismissed: !l.dismissed }); } },
+      icon("hide"), l.dismissed ? "Vis igen" : "Skjul"),
+  ].filter(Boolean), { titleNoTr: true, noHead: true, cls: "listing" });
   try {
     const events = await api(`/listing?source=${encodeURIComponent(l.source)}&id=${encodeURIComponent(l.id)}`);
     timeline.replaceChildren(...(events.length ? events : []).map((e) => {
