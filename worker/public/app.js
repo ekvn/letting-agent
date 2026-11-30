@@ -823,11 +823,36 @@ function photo(l, cls) {
   }
   return ph;
 }
+/**
+ * When the agent found the listing, as a short label: hours up to and including 24 hours ("3 t."),
+ * then days up to 30 ("4 dage"), then the date ("12. okt."). Fresh (≤ 24 hours) is marked as such.
+ */
+function foundLabel(iso, now = Date.now()) {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return null;
+  const hours = Math.max(0, (now - t) / 3_600_000);
+  const full = new Date(t).toLocaleString(LOCALE, { dateStyle: "long", timeStyle: "short" });
+  if (hours <= 24) return { text: hours < 1 ? "< 1 t." : `${Math.floor(hours)} t.`, fresh: true, full };
+  const days = Math.floor(hours / 24);
+  if (days <= 30) return { text: `${days} ${days === 1 ? "dag" : "dage"}`, fresh: false, full };
+  const d = new Date(t);
+  const opts = d.getFullYear() === new Date(now).getFullYear() ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" };
+  return { text: d.toLocaleDateString(LOCALE, opts), fresh: false, full };
+}
+function foundBadge(l, onPhoto) {
+  const f = foundLabel(l.detected_at || l.updated_at);
+  if (!f) return null;
+  return el("span", { class: `found${f.fresh ? " fresh" : ""}${onPhoto ? " on-photo" : ""}`, title: `${tr("Fundet")} ${f.full}`, "aria-label": `${tr("Fundet")} ${f.full}` },
+    el("span", { "aria-hidden": "true" }, f.text));
+}
+
 function listingCard(l) {
   const ph = l.image ? photo(l) : null;
+  if (ph) ph.append(foundBadge(l, true) || "");
   const score = l.score !== null && l.score !== undefined ? el("span", { class: "score-chip", title: "LLM-score fra 0 til 100" }, `Score ${l.score}`) : null;
+  const corner = el("span", { class: "corner" }, score, ph ? null : foundBadge(l, false));
   const open = el("button", { type: "button", class: "open", "data-ro-ok": true, onclick: () => openListing(l), "aria-label": `${tr("Detaljer")}: ${l.title || l.address || l.id}` }, ph,
-    el("div", { class: "body" }, el("div", { class: "price-row" }, priceNode(l), score),
+    el("div", { class: "body" }, el("div", { class: "price-row" }, priceNode(l), corner),
       priceTag(l),
       el("div", { class: "title", translate: "no" }, l.title || l.address || l.id),
       el("div", { class: "where", translate: "no" },
