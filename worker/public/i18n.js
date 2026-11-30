@@ -24,6 +24,8 @@ const EN = {
   // name
   "Lejebolig agent": "Letting Agent",
   "Lejebolig agent – log ind": "Letting Agent – sign in",
+  "Ny": "New",
+  "Ny bolig, du ikke har set før": "New listing you have not seen before",
   // login
   "Adgangskode": "Password", "Log ind": "Sign in", "Log ind for at se dashboardet.": "Sign in to see the dashboard.",
   "Forkert adgangskode.": "Wrong password.", "For mange forsøg. Prøv igen om 15 minutter.": "Too many attempts. Try again in 15 minutes.",

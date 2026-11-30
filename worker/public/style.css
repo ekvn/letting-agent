@@ -622,3 +622,9 @@ label > input, label > select, label > textarea { width: 100%; }
 .found.on-photo { position: absolute; top: 10px; right: 10px; background: rgba(14, 19, 27, .72); color: #fff;
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: 0 0 0 1px rgba(255, 255, 255, .14); }
 .found.on-photo.fresh { background: var(--accent); color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85), 0 1px 6px rgba(0, 0, 0, .25); }
+
+/* "Ny" on listings not seen before on this device: top left of the photo, or first in the corner */
+.new-tag { display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 9px; font-size: 12.5px; font-weight: 700;
+  letter-spacing: .02em; white-space: nowrap; background: var(--ok); color: var(--on-accent); }
+.new-tag.on-photo { position: absolute; top: 10px; left: 10px; background: #1d8049; color: #fff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, .85), 0 1px 6px rgba(0, 0, 0, .25); }

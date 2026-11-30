@@ -848,12 +848,54 @@ function foundBadge(l, onPhoto) {
     el("span", { "aria-hidden": "true" }, f.text));
 }
 
+/**
+ * "Ny" on listings you have not seen yet, remembered per device (localStorage) and per mode.
+ * A card counts as seen once at least half of it has been on screen, or when you open it. The
+ * label stays while the page is open, so you see it, and is gone the next time you come back.
+ * On the first visit, listings found more than a day before count as seen, so not everything is new.
+ */
+const SEEN_KEY = `bolig-seen-${MODE}`;
+const seenKey = (l) => `${l.source}:${l.id}`;
+const seen = (() => {
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem(SEEN_KEY) || "null"); } catch { /* ignore */ }
+  if (!data || typeof data.since !== "string" || !Array.isArray(data.keys)) data = { since: new Date(Date.now() - 86_400_000).toISOString(), keys: [] };
+  return { since: Date.parse(data.since), keys: new Set(data.keys), showing: new Set() };
+})();
+function saveSeen() {
+  // Only keep what is still listed, so the list does not grow forever.
+  const listed = new Set((state.overview?.listings || []).map(seenKey));
+  const keys = listed.size ? [...seen.keys].filter((k) => listed.has(k)) : [...seen.keys];
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify({ since: new Date(seen.since).toISOString(), keys: keys.slice(-3000) })); } catch { /* per-device convenience only */ }
+}
+function isNew(l) {
+  const k = seenKey(l);
+  if (seen.showing.has(k)) return true;
+  return !seen.keys.has(k) && Date.parse(l.detected_at || l.updated_at) > seen.since;
+}
+function markSeen(l, now) {
+  const k = seenKey(l);
+  if (seen.keys.has(k)) return;
+  seen.keys.add(k);
+  if (now) seen.showing.delete(k); else seen.showing.add(k);
+  saveSeen();
+}
+const seenObserver = "IntersectionObserver" in window ? new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting && e.target._listing) { markSeen(e.target._listing, false); seenObserver.unobserve(e.target); }
+}, { threshold: 0.5 }) : null;
+// Leaving the page (another app, another tab) ends the visit: next time, what you saw is no longer new.
+document.addEventListener("visibilitychange", () => { if (document.hidden) seen.showing.clear(); });
+function newTag(onPhoto) {
+  return el("span", { class: `new-tag${onPhoto ? " on-photo" : ""}`, title: "Ny bolig, du ikke har set før" }, "Ny");
+}
+
 function listingCard(l) {
   const ph = l.image ? photo(l) : null;
-  if (ph) ph.append(foundBadge(l, true) || "");
+  const fresh = isNew(l);
+  if (ph) ph.append(foundBadge(l, true) || "", fresh ? newTag(true) : "");
   const score = l.score !== null && l.score !== undefined ? el("span", { class: "score-chip", title: "LLM-score fra 0 til 100" }, `Score ${l.score}`) : null;
-  const corner = el("span", { class: "corner" }, score, ph ? null : foundBadge(l, false));
-  const open = el("button", { type: "button", class: "open", "data-ro-ok": true, onclick: () => openListing(l), "aria-label": `${tr("Detaljer")}: ${l.title || l.address || l.id}` }, ph,
+  const corner = el("span", { class: "corner" }, ph || !fresh ? null : newTag(false), score, ph ? null : foundBadge(l, false));
+  const open = el("button", { type: "button", class: "open", "data-ro-ok": true, onclick: () => { markSeen(l, true); card.querySelectorAll(".new-tag").forEach((n) => n.remove()); openListing(l); }, "aria-label": `${tr("Detaljer")}: ${l.title || l.address || l.id}` }, ph,
     el("div", { class: "body" }, el("div", { class: "price-row" }, priceNode(l), corner),
       priceTag(l),
       el("div", { class: "title", translate: "no" }, l.title || l.address || l.id),
@@ -870,6 +912,7 @@ function listingCard(l) {
       onclick: () => markListing(l, { dismissed: !l.dismissed }) }, l.dismissed ? "↺" : "×"));
   const card = el("article", { class: `lcard${l.starred ? " starred" : ""}` }, open, el("div", { class: "state" }, ...stateLine(l), act, marks));
   swipeable(card, l);
+  if (fresh && seenObserver && !seen.keys.has(seenKey(l))) { card._listing = l; seenObserver.observe(card); }
   return card;
 }
 
