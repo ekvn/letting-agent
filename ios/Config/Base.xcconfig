@@ -1,0 +1,10 @@
+// Shared build settings for the Letting Agent app.
+// Signing for a real device or TestFlight: copy ../Signing.xcconfig.example to ../Signing.xcconfig
+// (ignored by git) and fill in your team. The simulator needs nothing.
+LETTING_BUNDLE_ID = io.github.ekvn.lettingagent
+MARKETING_VERSION = 1.0
+CURRENT_PROJECT_VERSION = 1
+
+#include? "../Signing.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(LETTING_BUNDLE_ID)

@@ -1,0 +1,11 @@
+# Signing data stays local (D-2)
+Signing.xcconfig
+
+# Xcode and SwiftPM build output
+build/
+DerivedData/
+Core/.build/
+Core/.swiftpm/
+*.xcuserstate
+xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/

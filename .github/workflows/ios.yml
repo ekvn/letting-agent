@@ -1,0 +1,27 @@
+name: ios
+
+# The iOS app's library (ios/Core) against the shared fixtures. Runs only when the app or the
+# fixtures change; the Worker, the agent and their workflows are untouched (D-2).
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", "tests/fixtures/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", "tests/fixtures/**", ".github/workflows/ios.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: macos-26
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ios/Core
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift test
+      - name: The published catalogue is valid JSON
+        run: python3 -m json.tool ../catalogue/v1/catalogue.json > /dev/null

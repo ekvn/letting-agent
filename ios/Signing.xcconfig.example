@@ -1,0 +1,5 @@
+// Copy to ios/Signing.xcconfig (ignored by git) and fill in your Apple Developer team.
+// The bundle id must match the app registered in App Store Connect.
+DEVELOPMENT_TEAM = ABCDE12345
+CODE_SIGN_STYLE = Automatic
+LETTING_BUNDLE_ID = io.github.ekvn.lettingagent
