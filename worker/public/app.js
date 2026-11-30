@@ -824,7 +824,8 @@ function photo(l, cls) {
   return ph;
 }
 /**
- * When the agent found the listing, as a short label: hours up to and including 24 hours ("3 t."),
+ * When the agent found the listing, as a short label: minutes under an hour ("12 min."), hours up to
+ * and including 24 hours ("3 t."),
  * then days up to 30 ("4 dage"), then the date ("12. okt."). Fresh (≤ 24 hours) is marked as such.
  */
 function foundLabel(iso, now = Date.now()) {
@@ -832,7 +833,8 @@ function foundLabel(iso, now = Date.now()) {
   if (!Number.isFinite(t)) return null;
   const hours = Math.max(0, (now - t) / 3_600_000);
   const full = new Date(t).toLocaleString(LOCALE, { dateStyle: "long", timeStyle: "short" });
-  if (hours <= 24) return { text: hours < 1 ? "< 1 t." : `${Math.floor(hours)} t.`, fresh: true, full };
+  if (hours < 1) { const min = Math.floor(hours * 60); return { text: min < 1 ? "< 1 min." : `${min} min.`, fresh: true, full }; }
+  if (hours <= 24) return { text: `${Math.floor(hours)} t.`, fresh: true, full };
   const days = Math.floor(hours / 24);
   if (days <= 30) return { text: `${days} ${days === 1 ? "dag" : "dage"}`, fresh: false, full };
   const d = new Date(t);
