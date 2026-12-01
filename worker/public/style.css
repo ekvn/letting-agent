@@ -749,3 +749,25 @@ button.btn.primary:hover:not(:disabled), a.btn.primary:hover { background: var(-
 .theme-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; grid-area: 1 / 1; }
 .theme-btn .sun, .theme-btn[data-dark="true"] .moon { display: none; }
 .theme-btn[data-dark="true"] .sun { display: block; }
+
+/* Pull to refresh (home-screen app only): a bubble that drops in from the top, turns, spins, ticks */
+html.standalone, html.standalone body { overscroll-behavior-y: none; }
+main, .banner { transition: transform .25s ease; }
+.ptr { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 4px); z-index: 12; display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 14px 6px 6px; border-radius: 999px; background: var(--panel); color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap;
+  box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgba(10, 30, 18, .16); pointer-events: none;
+  transform: translate(-50%, calc(var(--pull, 0px) - 4px)); opacity: 1; transition: transform .25s ease, opacity .2s; }
+.ptr.pulling { transition: none; }
+.ptr.leaving { transform: translate(-50%, -64px); opacity: 0; }
+.ptr-icon { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-weak); color: var(--accent-text); flex: none; }
+.ptr-icon .icon { width: 17px; height: 17px; grid-area: 1 / 1; stroke-width: 2.2; transform: rotate(var(--turn, 0deg)); }
+.ptr .ptr-icon .icon:last-child { display: none; transform: none; }
+.ptr.ready .ptr-icon, .ptr.busy .ptr-icon { background: var(--accent); color: var(--on-accent); }
+.ptr.busy .ptr-icon .icon:first-child { animation: ptr-spin .8s linear infinite; }
+.ptr.done .ptr-icon { background: var(--accent); color: var(--on-accent); }
+.ptr.done .ptr-icon .icon:first-child, .ptr.failed .ptr-icon .icon:first-child { display: none; }
+.ptr.done .ptr-icon .icon:last-child { display: block; }
+.ptr.failed .ptr-icon { background: var(--bad); color: #fff; }
+.ptr.failed .ptr-icon::after { content: "!"; font-weight: 800; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ptr, main, .banner { transition: none; } .ptr.busy .ptr-icon .icon:first-child { animation-duration: 2.4s; } }

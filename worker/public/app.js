@@ -94,6 +94,7 @@ const ICONS = {
   star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
   hide: '<path d="M3 3l18 18"/><path d="M10.6 6.1A9.7 9.7 0 0 1 12 6c5 0 8.5 4.2 9.5 6-.4.8-1.3 2.1-2.6 3.3M6.5 7.6C4.6 8.9 3.2 10.7 2.5 12c1 1.8 4.5 6 9.5 6 1.6 0 3-.4 4.3-1"/><path d="M9.9 10a3 3 0 0 0 4.1 4.1"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  refresh: '<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/>',
 };
 function icon(name, cls = "icon") {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -3126,6 +3127,7 @@ async function load() {
     if (window.Chart) renderCharts(o); else window.addEventListener("load", () => renderCharts(o), { once: true });
   }
   $("load-error").hidden = true;
+  state.loadedAt = Date.now();
 }
 
 function showLoadError(e) {
@@ -3143,6 +3145,106 @@ async function refresh() {
   } catch (e) {
     showLoadError(e);
   }
+}
+
+// ---------------------------------------------------------------- pull to refresh
+/**
+ * Saved to the home screen, iOS gives the page no way to reload: no address bar, no pull-to-refresh.
+ * So the page does it itself. At the top of the page, pull down: a bubble follows your finger, turns
+ * when far enough ("Slip for at opdatere"), spins while the data is fetched again, and ends in a tick.
+ * If a new version of the dashboard has been deployed meanwhile, the page reloads itself instead.
+ * Coming back to the app after a while (it was in the background) refreshes the same way, unasked.
+ * Only in the home-screen app: in Safari the browser's own pull-to-refresh already does this.
+ */
+const STANDALONE = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches || /[?&]ptr=1\b/.test(location.search);
+const PULL_READY = 64, PULL_MAX = 104;
+const ptr = { box: null, label: null, x: 0, y: 0, tracking: false, active: false, ready: false, busy: false };
+function ptrBox() {
+  if (!ptr.box) {
+    ptr.label = el("span", { class: "ptr-label" });
+    ptr.box = el("div", { class: "ptr", role: "status", "aria-live": "polite" }, el("span", { class: "ptr-icon" }, icon("refresh"), icon("check")), ptr.label);
+    document.body.append(ptr.box);
+  }
+  return ptr.box;
+}
+function ptrShow(dist, mode, text) {
+  const box = ptrBox();
+  box.className = `ptr ${mode}`;
+  box.style.setProperty("--pull", `${dist}px`);
+  box.style.setProperty("--turn", `${Math.min(1, dist / PULL_READY) * 270}deg`);
+  if (text !== undefined) ptr.label.textContent = tr(text);
+  const pulling = mode.startsWith("pulling");
+  for (const n of [$("mode-banner"), $("main")]) { // the page follows the finger, and eases back when let go
+    n.style.transition = pulling ? "none" : "";
+    n.style.transform = pulling ? `translateY(${Math.round(dist * 0.35)}px)` : "";
+  }
+}
+function ptrHide() {
+  if (!ptr.box) return;
+  ptr.box.className = "ptr leaving";
+  for (const n of [$("mode-banner"), $("main")]) n.style.transform = "";
+}
+/** The dashboard's own files, to notice a deploy: their ETags now and when the page was opened. */
+const assetTags = () => Promise.all(["/app.js", "/style.css"].map((u) => fetch(u, { method: "HEAD", cache: "no-store" }).then((r) => r.headers.get("etag")).catch(() => null)))
+  .then((t) => t.join("|"));
+const startTags = STANDALONE ? assetTags() : null;
+async function pullRefresh(dist = PULL_READY) {
+  if (ptr.busy) return;
+  ptr.busy = true;
+  ptrShow(dist, "busy", "Opdaterer…");
+  const started = Date.now();
+  try {
+    const [before, now] = await Promise.all([startTags, assetTags()]);
+    if (before && now && before !== now && !now.includes("null")) {
+      ptrShow(dist, "busy", "Ny version. Genindlæser…");
+      location.reload();
+      return;
+    }
+    await load();
+    if (state.settings && $("tab-settings").hidden) await loadSettings(); // never under a form you are editing
+    await new Promise((r) => setTimeout(r, Math.max(0, 500 - (Date.now() - started)))); // long enough to see it spin
+    ptrShow(dist, "done", "Opdateret");
+  } catch (e) {
+    ptrShow(dist, "failed", "Kunne ikke opdatere");
+  }
+  setTimeout(() => { ptrHide(); ptr.busy = false; }, 1000);
+}
+if (STANDALONE) {
+  document.documentElement.classList.add("standalone");
+  const atTop = () => (document.scrollingElement || document.documentElement).scrollTop <= 0;
+  document.addEventListener("touchstart", (e) => {
+    ptr.tracking = false;
+    if (ptr.busy || sheet.open || e.touches.length !== 1 || !atTop() || e.target.closest(".map, dialog, input, textarea, select")) return;
+    ptr.tracking = true; ptr.active = false; ptr.ready = false;
+    ptr.x = e.touches[0].clientX; ptr.y = e.touches[0].clientY;
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (!ptr.tracking) return;
+    const dx = e.touches[0].clientX - ptr.x, dy = e.touches[0].clientY - ptr.y;
+    if (!ptr.active) {
+      if (dy > 8 && dy > Math.abs(dx) * 1.3 && atTop()) ptr.active = true;
+      else if (Math.abs(dx) > 8 || dy < -4) { ptr.tracking = false; return; }
+      else return;
+    }
+    e.preventDefault(); // no rubber band: the bubble moves instead
+    const dist = Math.min(PULL_MAX, (dy - 8) * 0.55);
+    const ready = dist >= PULL_READY;
+    if (ready !== ptr.ready && navigator.vibrate) navigator.vibrate(8);
+    ptr.ready = ready;
+    ptrShow(dist, ready ? "pulling ready" : "pulling", ready ? "Slip for at opdatere" : "Træk for at opdatere");
+  }, { passive: false });
+  const end = () => {
+    if (!ptr.tracking) return;
+    ptr.tracking = false;
+    if (!ptr.active) return;
+    if (ptr.ready) pullRefresh(PULL_READY); else ptrHide();
+  };
+  document.addEventListener("touchend", end);
+  document.addEventListener("touchcancel", () => { if (ptr.active && !ptr.busy) ptrHide(); ptr.tracking = false; });
+  // Back from the background after a while: refresh, and show it.
+  const resumed = () => { if (!document.hidden && state.loadedAt && Date.now() - state.loadedAt > 30_000 && !sheet.open) pullRefresh(PULL_READY); };
+  document.addEventListener("visibilitychange", resumed);
+  window.addEventListener("pageshow", (e) => { if (e.persisted) resumed(); });
 }
 
 translateDom(document.body);

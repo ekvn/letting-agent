@@ -25,6 +25,8 @@ const EN = {
   "Lejebolig agent": "Letting Agent",
   "Lejebolig agent – log ind": "Letting Agent – sign in",
   "Ny": "New",
+  "Træk for at opdatere": "Pull to refresh", "Slip for at opdatere": "Release to refresh", "Opdaterer…": "Refreshing…",
+  "Opdateret": "Up to date", "Kunne ikke opdatere": "Could not refresh", "Ny version. Genindlæser…": "New version. Reloading…",
   "Udseende": "Appearance", "Følg systemet": "Follow the system", "Lys": "Light", "Mørk": "Dark",
   "Skift til lys tilstand": "Switch to light mode", "Skift til mørk tilstand": "Switch to dark mode",
   "Vis på kort": "Show on map", "Agentens vurdering": "The agent's verdict",
