@@ -477,7 +477,7 @@ function renderCharts(o) {
   });
 }
 
-/** From application to home: applied, answered, viewing, offer. Plain HTML bars, the steps in one blue. */
+/** From application to home: applied, answered, viewing, offer. Plain HTML bars, the steps in shades of one green. */
 const appliedListings = (o) => o.listings.filter((l) => l.outcome === "submitted" || l.landlord_status);
 function renderFunnel(o) {
   const applied = appliedListings(o);

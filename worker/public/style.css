@@ -1,6 +1,6 @@
 /* Lejebolig agent dashboard.
    One quiet surface and one memorable detail: where a home is, shown as a Copenhagen street sign
-   (white letters on blue enamel, .plate). Everything else follows a green theme (see "green theme"
+   (green letters on a light, see-through green plate, .plate). Everything else follows a green theme (see "green theme"
    near the end): deep green for what is chosen, white cards on light grey, one typeface (Schibsted Grotesk,
    a Nordic grotesque, self-hosted so no font request leaves the page).
    Spacing on a 4 px grid (4/8/12/16/24/32/48); type scale 28 / 22 / 17 / 15 / 13.
@@ -15,7 +15,7 @@
   --accent: #127a3e; --accent-weak: #e6f3eb; --ok: #1f8a4c; --warn: #a86400; --bad: #d0402f;
   --accent-text: #0e6a35; --ok-text: #17703c; --warn-text: #8a5200; --bad-text: #b23524; --line-strong: #cfd4da; --on-accent: #ffffff;
   --accent-deep: #0a5a2c; --accent-soft: #86c9a1; --shadow: 0 1px 2px rgba(16, 24, 20, .04), 0 2px 8px rgba(16, 24, 20, .03);
-  --plate: #1e3f8f; --plate-text: #ffffff;
+  --plate: rgba(18, 122, 62, .12); --plate-text: #0e6a35; --plate-ring: rgba(18, 122, 62, .32);
   --demo: #9a5b00; --demo-weak: #fff4e0; --test: #6d3fd1; --test-weak: #f1ecfd;
   --radius: 16px; --radius-sm: 10px; --nav-h: 0px;
   --font: "Schibsted Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -27,7 +27,7 @@
     --accent: #3cc77a; --accent-weak: #15301f; --ok: #4cc38a; --warn: #f0b04a; --bad: #ff7b6e;
     --accent-text: #74dca0; --ok-text: #6fd6a2; --warn-text: #f5c26e; --bad-text: #ff9a90; --line-strong: #434b53; --on-accent: #07150d;
     --accent-deep: #1f8a4c; --accent-soft: #2b5a3d; --shadow: none;
-    --plate: #2b4fa6; --plate-text: #ffffff;
+    --plate: rgba(60, 199, 122, .16); --plate-text: #8be3b0; --plate-ring: rgba(60, 199, 122, .38);
     --demo: #f3b35a; --demo-weak: #2b2112; --test: #b69bff; --test-weak: #231c38;
     color-scheme: dark;
   }
@@ -37,7 +37,7 @@
   --accent: #3cc77a; --accent-weak: #15301f; --ok: #4cc38a; --warn: #f0b04a; --bad: #ff7b6e;
   --accent-text: #74dca0; --ok-text: #6fd6a2; --warn-text: #f5c26e; --bad-text: #ff9a90; --line-strong: #434b53; --on-accent: #07150d;
   --accent-deep: #1f8a4c; --accent-soft: #2b5a3d; --shadow: none;
-  --plate: #2b4fa6; --plate-text: #ffffff;
+  --plate: rgba(60, 199, 122, .16); --plate-text: #8be3b0; --plate-ring: rgba(60, 199, 122, .38);
   --demo: #f3b35a; --demo-weak: #2b2112; --test: #b69bff; --test-weak: #231c38;
   color-scheme: dark;
 }
@@ -403,8 +403,7 @@ dialog#sheet.wide { width: min(780px, calc(100% - 32px)); }
 /* areas: a chosen one becomes a street sign, like the place on a listing card */
 .area-chips .chip { font: inherit; font-size: 14px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); border-radius: 6px; padding: 4px 12px; min-height: 34px; cursor: pointer; }
 .area-chips .chip:hover { border-color: var(--muted); }
-.area-chips .chip[aria-pressed="true"] { background: var(--plate); border-color: var(--plate); color: var(--plate-text); font-weight: 600;
-  box-shadow: inset 0 0 0 2px var(--plate), inset 0 0 0 3px color-mix(in srgb, var(--plate-text) 70%, transparent); }
+.area-chips .chip[aria-pressed="true"] { background: var(--plate); border-color: var(--plate-ring); color: var(--plate-text); font-weight: 600; }
 
 /* phone: bottom tab bar, bigger targets, 16 px inputs (no iOS zoom on focus) */
 @media (max-width: 720px) {
@@ -518,10 +517,10 @@ label > input, label > select, label > textarea { width: 100%; }
 .map-popup .fit.maybe { color: var(--warn-text); }
 .map-popup .fit.no { color: var(--bad-text); }
 
-/* where a home is: a Copenhagen street sign, white on blue enamel with a thin white inner rim */
+/* where a home is: a plate in light, see-through green with a fine green rim */
 .plate { display: inline-flex; align-items: center; padding: 2px 8px 2px; border-radius: 4px; background: var(--plate); color: var(--plate-text);
   font-size: 12.5px; font-weight: 600; letter-spacing: .01em; line-height: 1.45; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
-  box-shadow: inset 0 0 0 1.5px var(--plate), inset 0 0 0 2.5px color-mix(in srgb, var(--plate-text) 70%, transparent); }
+  box-shadow: inset 0 0 0 1px var(--plate-ring); }
 .lcard .where { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 2px; color: var(--muted); font-size: 14px; }
 .lcard .when { color: var(--muted); font-size: 13.5px; }
 .lcard { transition: transform .2s ease, border-color .15s; }
@@ -640,7 +639,8 @@ dialog#sheet.listing { width: min(620px, calc(100% - 32px)); overflow: hidden; }
 .ls-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .ls-photo .icon { width: 44px; height: 44px; stroke-width: 1.4; }
 .ls-hero .plate { position: absolute; left: 22px; bottom: -15px; font-size: 15px; padding: 5px 12px 6px; border-radius: 6px; z-index: 1;
-  box-shadow: inset 0 0 0 2px var(--plate), inset 0 0 0 3.5px color-mix(in srgb, var(--plate-text) 75%, transparent), 0 2px 10px rgba(0, 0, 0, .22); }
+  background: color-mix(in srgb, var(--accent-weak) 88%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  box-shadow: inset 0 0 0 1px var(--plate-ring), 0 2px 10px rgba(0, 0, 0, .18); }
 .ls-hero.bare { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 0 22px; }
 .ls-hero.bare .plate { position: static; }
 .ls-close { position: absolute; top: 12px; right: 12px; width: 40px; height: 40px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer;
@@ -771,3 +771,5 @@ main, .banner { transition: transform .25s ease; }
 .ptr.failed .ptr-icon::after { content: "!"; font-weight: 800; }
 @keyframes ptr-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ptr, main, .banner { transition: none; } .ptr.busy .ptr-icon .icon:first-child { animation-duration: 2.4s; } }
+/* Leaflet's own links (the attribution under the map) are blue by default */
+.map.leaflet-container a { color: var(--accent-text); }
