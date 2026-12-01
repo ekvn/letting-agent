@@ -346,8 +346,10 @@ function chart(id, config) {
     interaction: { mode: "index", intersect: false, axis: horizontal ? "y" : "x" },
     plugins: {
       legend: { display: false },
-      tooltip: { backgroundColor: panel, titleColor: text, bodyColor: text, borderColor: css("--line"), borderWidth: 1, padding: 10, cornerRadius: 10,
-        usePointStyle: true, boxWidth: 8, boxHeight: 8, boxPadding: 4, titleFont: { weight: "650" }, caretSize: 0,
+      // Green, like the chosen tab: white text on the deep green.
+      tooltip: { backgroundColor: css("--accent-deep"), titleColor: "#ffffff", bodyColor: "rgba(255,255,255,.88)", borderColor: "rgba(255,255,255,.18)", borderWidth: 1,
+        padding: 12, cornerRadius: 12, usePointStyle: true, boxWidth: 8, boxHeight: 8, boxPadding: 4, titleFont: { weight: "650" }, caretSize: 6,
+        multiKeyBackground: "transparent",
         filter: (item) => item.raw !== 0 },
     },
     scales: horizontal ? { x: valueAxis, y: categoryAxis } : { x: categoryAxis, y: valueAxis },
@@ -358,11 +360,26 @@ function chart(id, config) {
     d.label = tr(d.label);
     if ((d.type || config.type) === "bar") {
       // A 2px gap in the surface colour between stacked parts; the rounded end only away from the baseline.
-      Object.assign(d, { maxBarThickness: horizontal ? 18 : 24, borderRadius: 4, borderSkipped: "start", borderColor: panel,
+      Object.assign(d, { maxBarThickness: horizontal ? 18 : 28, borderRadius: stacked ? 4 : 8, borderSkipped: "start", borderColor: panel,
         borderWidth: stacked ? (horizontal ? { right: 2 } : { top: 2 }) : 0, pointStyle: "circle" }, d);
     }
   }
   state.charts[id] = new Chart($(id), config);
+}
+/** A bar fill that fades from the colour at the top to almost nothing at the baseline, as in the reference. */
+function fade(colour, bottom = 0.12) {
+  const probe = el("span", { style: `color:${colour};display:none` });
+  document.body.append(probe);
+  const rgb = getComputedStyle(probe).color.match(/\d+(\.\d+)?/g)?.slice(0, 3).join(", ");
+  probe.remove();
+  return (ctx) => {
+    const area = ctx.chart.chartArea;
+    if (!area || !rgb) return colour;
+    const g = ctx.chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+    g.addColorStop(0, `rgba(${rgb}, 1)`);
+    g.addColorStop(1, `rgba(${rgb}, ${bottom})`);
+    return g;
+  };
 }
 /** A legend in HTML: a dot in the series colour, the name and its total in text colours. */
 function chartLegend(id, items) {
@@ -371,9 +388,9 @@ function chartLegend(id, items) {
 }
 
 // The results, bottom of the stack first: what the agent did is solid colour, "skipped" a quiet grey on top.
-const BUCKET_STYLE = { submitted: "--ok", dry_run: "--accent", manual: "--warn", errors: "--bad", skipped: null };
+const BUCKET_STYLE = { submitted: "--accent", dry_run: "--accent-soft", manual: "--warn", errors: "--bad", skipped: null };
 const STACK_ORDER = ["submitted", "dry_run", "manual", "errors", "skipped"];
-const bucketColour = (b) => BUCKET_STYLE[b] ? css(BUCKET_STYLE[b]) : `color-mix(in srgb, ${css("--muted")} 28%, ${css("--panel")})`;
+const bucketColour = (b) => BUCKET_STYLE[b] ? css(BUCKET_STYLE[b]) : `color-mix(in srgb, ${css("--accent")} 13%, ${css("--panel")})`;
 // Chart.js cannot read color-mix(); resolve it to rgb once through the browser.
 function resolveColour(c) {
   if (!c.startsWith("color-mix")) return c;
@@ -393,10 +410,12 @@ const thresholdLine = (minScore) => ({
     const px = (x.getPixelForValue(i - 1) + x.getPixelForValue(i)) / 2;
     const g = c.ctx;
     g.save();
-    g.strokeStyle = css("--text"); g.lineWidth = 1;
-    g.beginPath(); g.moveTo(px, area.top + 14); g.lineTo(px, area.bottom); g.stroke();
-    g.fillStyle = css("--text"); g.font = `600 12px ${css("--font")}`; g.textAlign = "left";
-    g.fillText(tr(`Din grænse ${minScore}`), px + 6, area.top + 10);
+    g.strokeStyle = css("--accent-text"); g.lineWidth = 1.5; g.setLineDash([4, 3]);
+    g.beginPath(); g.moveTo(px, area.top + 14); g.lineTo(px, area.bottom); g.stroke(); g.setLineDash([]);
+    g.fillStyle = css("--accent-text"); g.font = `600 12px ${css("--font")}`;
+    const label = tr(`Din grænse ${minScore}`), fits = px + 6 + g.measureText(label).width <= area.right;
+    g.textAlign = fits ? "left" : "right"; // on a phone the label goes left of the line, so it is not cut off
+    g.fillText(label, fits ? px + 6 : px - 6, area.top + 10);
     g.restore();
   },
 });
@@ -426,7 +445,7 @@ function renderCharts(o) {
   if (chartState("chart-scores", scored > 0, `Score-fordeling for ${scored} vurderede boliger.`)) chart("chart-scores", {
     type: "bar",
     data: { labels: bins.map((_, i) => `${i * 10}–${i * 10 + 9}`), datasets: [{ label: "Boliger", data: bins,
-      backgroundColor: bins.map((_, i) => (i * 10 >= minScore ? css("--accent") : resolveColour(`color-mix(in srgb, ${css("--muted")} 35%, ${css("--panel")})`))) }] },
+      backgroundColor: ((hi, lo) => (ctx) => (ctx.dataIndex * 10 >= minScore ? hi : lo)(ctx))(fade(css("--accent"), 0.35), fade(css("--accent-soft"), 0.25)) }] },
     options: { interaction: { mode: "nearest", intersect: true }, scales: { x: { ticks: { maxRotation: 0, autoSkip: true, autoSkipPadding: 6 } } } },
     plugins: [thresholdLine(minScore)],
   });
@@ -440,7 +459,7 @@ function renderCharts(o) {
     el("span", { class: "l" }, "median fra ny bolig til ansøgning eller push")]));
   $("timing-sub").textContent = tr(median === null ? "Ingen målinger endnu." : `Målt over ${secs.length} kørsler.`);
   if (chartState("chart-timing", secs.length > 0, median === null ? "Ingen målinger endnu." : `Median ${Math.round(median)} sek. over ${secs.length} kørsler.`)) chart("chart-timing", {
-    type: "bar", data: { labels, datasets: [{ label: "Kørsler", data: counts, backgroundColor: css("--accent") }] },
+    type: "bar", data: { labels, datasets: [{ label: "Kørsler", data: counts, backgroundColor: fade(css("--accent"), 0.3) }] },
     options: { interaction: { mode: "nearest", intersect: true }, scales: { x: { ticks: { maxRotation: 0, autoSkip: true, autoSkipPadding: 4 } } } },
   });
 
