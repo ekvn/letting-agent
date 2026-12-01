@@ -740,3 +740,12 @@ button.btn.primary:hover:not(:disabled), a.btn.primary:hover { background: var(-
   main { padding-top: 32px; }
   .subnav { top: 24px; }
 }
+
+/* Light / dark button in the header: shows the moon in light mode and the sun in dark mode */
+.theme-btn { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+  display: inline-grid; place-items: center; cursor: pointer; flex: none; padding: 0; }
+.theme-btn:hover { color: var(--accent-text); border-color: var(--accent-soft); }
+.theme-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.theme-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; grid-area: 1 / 1; }
+.theme-btn .sun, .theme-btn[data-dark="true"] .moon { display: none; }
+.theme-btn[data-dark="true"] .sun { display: block; }

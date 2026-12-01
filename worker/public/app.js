@@ -1297,7 +1297,7 @@ function areaName(dk, pattern) {
   return hit.length === 1 ? hit[0].name : pattern;
 }
 
-const dark = () => document.documentElement.dataset.theme === "dark" || (document.documentElement.dataset.theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+const dark = () => themeIsDark();
 const maps = {};
 const zipCentres = {};
 /** Shows a map in `id`: the open listings on the followed websites, and the chosen areas. With an input, a tap on the map chooses or removes an area. */
@@ -2898,6 +2898,33 @@ async function pollRun(box, id, once = false) {
 }
 
 // ---------------------------------------------------------------- general settings
+// ---------------------------------------------------------------- light / dark (theme.js sets it before paint)
+/** The header button: switches to the other look from the one showing now. */
+function syncThemeButton() {
+  const b = $("theme-btn");
+  if (!b) return;
+  const label = tr(themeIsDark() ? "Skift til lys tilstand" : "Skift til mørk tilstand");
+  b.dataset.dark = String(themeIsDark());
+  b.setAttribute("aria-label", label);
+  b.title = label;
+}
+$("theme-btn")?.addEventListener("click", () => setTheme(themeIsDark() ? "light" : "dark"));
+/** Charts and maps read their colours when drawn, so draw what is showing again. */
+window.addEventListener("themechange", () => {
+  syncThemeButton();
+  if (document.getElementById("general")?.isConnected && state.settings) renderGeneral();
+  if (!$("tab-applications").hidden && !$("apps-insights").hidden && state.overview && window.Chart) renderCharts(state.overview);
+  if (!$("tab-feed").hidden && feedView === "map") showMap("map-feed");
+  if (!$("tab-criteria").hidden) showMap("map-criteria");
+});
+syncThemeButton();
+function themeSwitch() {
+  const current = themeChoice() || "system";
+  return el("div", { class: "modes small", role: "radiogroup", "aria-label": "Udseende" },
+    ...[["system", "Følg systemet"], ["light", "Lys"], ["dark", "Mørk"]].map(([t, label]) =>
+      el("button", { type: "button", role: "radio", "aria-checked": String(t === current), "data-ro-ok": true, onclick: () => setTheme(t === "system" ? null : t) }, label)));
+}
+
 function renderGeneral() {
   const modes = el("div", { class: "modes", role: "radiogroup", "aria-label": "Tilstand", id: "modes" },
     ...[["live", "Live", "Dine rigtige data"], ["demo", "Demo", "Eksempeldata, intet sendes"], ["test", "Test", "Sandkasse til systemtjek"]]
@@ -2905,6 +2932,7 @@ function renderGeneral() {
   const section = (title, ...body) => el("div", { class: "section first", style: "margin-bottom:24px" }, el("h3", {}, title), ...body);
   $("general").replaceChildren(...[
     section("Sprog", langSwitch()),
+    section("Udseende", themeSwitch()),
     PUBLIC_DEMO ? null : section("Tilstand", modes, el("dl", { class: "kv small", style: "margin-top:8px" },
       el("dt", {}, "Live"), el("dd", {}, "Dine rigtige data."),
       el("dt", {}, "Demo"), el("dd", {}, "Eksempeldata. Intet sendes, og ændringer gemmes kun i demodatabasen."),
