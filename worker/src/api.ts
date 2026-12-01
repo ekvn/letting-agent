@@ -1,3 +1,4 @@
+import { push } from "./notify";
 import { receiveRelay, receiveRelayPage, relayTargets } from "./relay";
 import { startSendNow, verifyApplyLink } from "./sendnow";
 import { envFor, modeFrom, type Mode } from "./mode";
@@ -286,6 +287,24 @@ export async function handleApi(request: Request, liveEnv: Env, now = new Date()
         .bind(id, status, body.result === undefined ? null : JSON.stringify(body.result), str(body.error), now.toISOString())
         .run();
       return json({ ok: r.meta.changes === 1 });
+    }
+    case "/api/push": {
+      // The agent's pushes (agent/notify.py): sent from here to the devices with web push, and to ntfy.
+      const p = body as { title?: unknown; message?: unknown; click?: unknown; tags?: unknown; priority?: unknown; actions?: unknown; listing?: unknown };
+      if (typeof p.title !== "string" || typeof p.message !== "string" || p.title.length > 300 || p.message.length > 4000) {
+        return json({ error: "title and message required" }, 400);
+      }
+      const l = p.listing as { source?: unknown; id?: unknown } | null | undefined;
+      const prio = Number(p.priority);
+      const ok = await push(env, {
+        title: p.title, message: p.message,
+        click: typeof p.click === "string" ? p.click : undefined,
+        tags: Array.isArray(p.tags) ? p.tags.filter((t): t is string => typeof t === "string").slice(0, 5) : undefined,
+        priority: ([1, 2, 3, 4, 5] as const).find((x) => x === prio) ?? 3,
+        actions: Array.isArray(p.actions) ? p.actions.slice(0, 3) : undefined,
+        listing: l && typeof l.source === "string" && typeof l.id === "string" ? { source: l.source, id: l.id } : null,
+      }, fetch, now);
+      return json({ ok });
     }
     case "/api/event": {
       if (!isRef(body.listing) || typeof body.kind !== "string") {

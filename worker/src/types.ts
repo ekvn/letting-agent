@@ -90,6 +90,9 @@ export interface Env {
   NTFY_TOPIC?: string;
   NTFY_TOKEN?: string; // secret, optional: an ntfy access token, so the quota is the account's, not the shared IP's
   NTFY_SERVER?: string;
+  VAPID_PUBLIC_KEY?: string; // web push to the installed dashboard (src/webpush.ts): the public point, base64url
+  VAPID_PRIVATE_KEY?: string; // secret: the private scalar, base64url
+  VAPID_SUBJECT?: string; // optional contact for the push services (a URL or mailto:)
   USER_AGENT?: string;
   MAX_TRIGGERS_PER_RUN?: string;
   FORCE_DRY_RUN?: string; // "true": every dispatched run is a dry run, whatever the profile says

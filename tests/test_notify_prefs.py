@@ -75,3 +75,45 @@ def test_push_sends_the_ntfy_token(monkeypatch):
     monkeypatch.delenv("NTFY_TOKEN")
     notify.push("Titel", "Besked")
     assert sent["headers"] is None
+
+
+def test_push_goes_through_the_worker_and_falls_back_to_ntfy(monkeypatch):
+    import httpx
+
+    from agent import notify
+
+    calls = []
+
+    def fake_post(url, *, json, headers, timeout):
+        calls.append((url, json, headers))
+        status = 503 if url.endswith("/api/push") and json["title"] == "down" else 200
+        return httpx.Response(status, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(notify.httpx, "post", fake_post)
+    monkeypatch.setenv("WORKER_URL", "https://w.example/")
+    monkeypatch.setenv("AGENT_TOKEN", "tok")
+    monkeypatch.setenv("NTFY_TOPIC", "t")
+    monkeypatch.delenv("BOLIG_MODE", raising=False)
+
+    notify.push("Sendt", "ok", click="https://l/1", listing={"source": "cej", "id": "1"})
+    assert len(calls) == 1
+    url, body, headers = calls[0]
+    assert url == "https://w.example/api/push"
+    assert body == {"title": "Sendt", "message": "ok", "click": "https://l/1", "priority": 3, "listing": {"source": "cej", "id": "1"}}
+    assert headers == {"Authorization": "Bearer tok", "X-Bolig-Mode": "live"}
+
+    # The Worker is down: straight to ntfy, so the push is not lost ...
+    calls.clear()
+    notify.push("down", "x")
+    assert [c[0] for c in calls] == ["https://w.example/api/push", "https://ntfy.sh"]
+    # ... unless ntfy is switched off in the dashboard.
+    calls.clear()
+    notify.push("down", "x", ntfy=False)
+    assert [c[0] for c in calls] == ["https://w.example/api/push"]
+
+
+def test_every_push_names_the_listing_and_respects_ntfy_off():
+    sent, push = collect()
+    send = notify.with_preferences(push, {"ntfy": False}, "dk", at(12), {"source": "cej", "id": "7", "url": "u"})
+    send("Sendt: Vej 1", "ok", click="u")
+    assert sent == [("Sendt: Vej 1", {"click": "u", "listing": {"source": "cej", "id": "7"}, "ntfy": False})]

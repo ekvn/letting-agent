@@ -1,7 +1,8 @@
 import { LANDLORD_STATUSES, setLandlordStatus, upcomingViewings } from "./api";
 import { DEMO_SUGGEST_DELAY_MS, demoSuggestion, demoTest, isDemoUrl } from "./demo";
 import { dispatchWorkflow } from "./github";
-import { push, pushErrorText, PUSH_ERROR_KEY, PUSH_LAST_ERROR_KEY, PUSH_RETRY_KEY, type PushError } from "./notify";
+import { ntfyWanted, pushErrorText, pushNtfy, PUSH_ERROR_KEY, PUSH_LAST_ERROR_KEY, PUSH_RETRY_KEY, type PushError } from "./notify";
+import { saveSubscription, subscriptions, webPushAll } from "./webpush";
 import { pausedUntil } from "./backoff";
 import { relayTimes } from "./relay";
 import { priceReference } from "./price";
@@ -213,14 +214,47 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
 
   if (path === "/notify/test" && request.method === "POST") {
     if (mode !== "live") return json({ ok: false, errors: ["testbeskeden kan kun sendes i Live-tilstand"] }, 403);
-    if (!env.NTFY_TOPIC) return json({ ok: false, errors: ["NTFY_TOPIC er ikke sat som secret på Workeren"] }, 409);
-    const sent = await push(env, {
+    const devices = (await subscriptions(env)).length;
+    const ntfyOn = await ntfyWanted(env);
+    if (!devices && !ntfyOn) return json({ ok: false, errors: ["slå push til på en enhed først (eller sæt NTFY_TOPIC som secret på Workeren)"] }, 409);
+    const msg = {
       title: "Lejebolig agent: testbesked",
       message: "Notifikationer virker. Nye boliger, der passer til dine regler, kommer her.",
       tags: ["bell"],
-      priority: 3,
+      priority: 3 as const,
+    };
+    const [web, ntfy] = await Promise.all([
+      webPushAll(env, { title: msg.title, body: msg.message, url: "/#settings/notify", tag: "test" }, now),
+      ntfyOn ? pushNtfy(env, msg) : Promise.resolve(false),
+    ]);
+    if (!web && !ntfy) {
+      const why = devices ? (await subscriptions(env)).find((d) => d.last_error)?.last_error : null;
+      return json({ ok: false, errors: [why ?? (await pushError(env))?.text ?? "ingen tog imod beskeden"] }, 502);
+    }
+    return json({ ok: true, devices: web, ntfy });
+  }
+
+  // Web push to the installed dashboard (src/webpush.ts): the devices, turning push on and off.
+  if (path === "/notify/webpush" && request.method === "GET") {
+    if (mode !== "live" || ctx.readonly) return json({ public_key: null, devices: [] });
+    return json({
+      public_key: env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY ? env.VAPID_PUBLIC_KEY : null,
+      devices: (await subscriptions(env)).map((d) => ({ endpoint: d.endpoint, label: d.label, created_at: d.created_at,
+        last_ok_at: d.last_ok_at, last_error: d.last_error, failures: d.failures })),
+      ntfy: { topic: !!env.NTFY_TOPIC, on: await ntfyWanted(env) },
     });
-    if (!sent) return json({ ok: false, errors: [(await pushError(env))?.text ?? "ntfy tog ikke imod beskeden"] }, 502);
+  }
+  if (path === "/notify/webpush/subscribe" && request.method === "POST") {
+    if (mode !== "live") return json({ ok: false, errors: ["push kan kun slås til i Live-tilstand"] }, 403);
+    if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return json({ ok: false, errors: ["VAPID-nøglerne er ikke sat på Workeren (se README)"] }, 409);
+    const error = await saveSubscription(env, await request.json().catch(() => null), now);
+    return error ? json({ ok: false, errors: [error] }, 422) : json({ ok: true });
+  }
+  if (path === "/notify/webpush/remove" && request.method === "POST") {
+    if (mode !== "live") return json({ ok: false, errors: ["kun i Live-tilstand"] }, 403);
+    const { endpoint } = ((await request.json().catch(() => ({}))) ?? {}) as { endpoint?: unknown };
+    if (typeof endpoint !== "string") return json({ ok: false, errors: ["endpoint mangler"] }, 400);
+    await env.DB.prepare("DELETE FROM push_subs WHERE endpoint = ?1").bind(endpoint).run();
     return json({ ok: true });
   }
 
@@ -415,7 +449,7 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
  * the caller answers 404, so a plain ntfy-only setup exposes nothing.
  */
 /** Needed by the login page, the public demo and "add to home screen" (fetched without the cookie). */
-const PUBLIC_ASSETS = new Set(["/favicon.svg", "/style.css", "/app.js", "/i18n.js", "/theme.js", "/buy-me-a-coffee.png",
+const PUBLIC_ASSETS = new Set(["/sw.js", "/favicon.svg", "/style.css", "/app.js", "/i18n.js", "/theme.js", "/buy-me-a-coffee.png",
   "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/geo/dk-areas.json",
   "/fonts/schibsted-grotesk-latin-wght.woff2", "/fonts/OFL.txt"]);
 

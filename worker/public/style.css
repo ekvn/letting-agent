@@ -773,3 +773,9 @@ main, .banner { transition: transform .25s ease; }
 @media (prefers-reduced-motion: reduce) { .ptr, main, .banner { transition: none; } .ptr.busy .ptr-icon .icon:first-child { animation-duration: 2.4s; } }
 /* Leaflet's own links (the attribution under the map) are blue by default */
 .map.leaflet-container a { color: var(--accent-text); }
+
+/* Push on this device */
+.push-state { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ok-text); font-weight: 600; }
+.push-state .icon { width: 18px; height: 18px; }
+.devices li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.devices li:first-child { border-top: 0; }

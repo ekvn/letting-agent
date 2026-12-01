@@ -88,6 +88,7 @@ export function newListingPush(listing: Listing, rules: NotifyRule[], price: str
     title: `Ny bolig: ${listing.title || listing.address || listing.id}`,
     message: [listing.landlord, place, facts, price, `Regel: ${[...new Set(names)].join(", ")}`].filter(Boolean).join("\n"),
     click: listing.url,
+    listing: { source: listing.source, id: listing.id },
     tags: ["house", "new"],
     priority: 3 as const,
   };

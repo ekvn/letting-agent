@@ -2302,7 +2302,100 @@ function estimateText(est, what) {
   return `${n} ${what} om ugen (${est.hits} af ${est.total} nye boliger de sidste 4 uger).`;
 }
 
+// ---------------------------------------------------------------- push in the installed app (web push)
+/**
+ * Push straight to this device, without ntfy (src/webpush.ts sends, public/sw.js shows them).
+ * On an iPhone it works only in the app added to the home screen (iOS 16.4+), and iOS asks for
+ * permission only when you tap the button, so the button calls requestPermission first.
+ */
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const iosBrowserTab = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && navigator.standalone === false;
+function deviceLabel() {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "iPad";
+  if (/Android/.test(ua)) return "Android";
+  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
+  const os = /Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "Computer";
+  return browser ? `${os} (${browser})` : os;
+}
+const keyBytes = (b64) => Uint8Array.from(atob(b64.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((b64.length + 3) % 4)), (c) => c.charCodeAt(0));
+let swReady = null;
+function registerServiceWorker() {
+  if (swReady || !pushSupported() || PUBLIC_DEMO) return swReady;
+  swReady = navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(() => navigator.serviceWorker.ready).catch((e) => { console.warn("service worker", e); return null; });
+  return swReady;
+}
+
+async function renderWebPush() {
+  const box = $("notify-webpush");
+  if (!box) return;
+  const errBox = el("p", { class: "errors" });
+  if (MODE !== "live" || READONLY) { box.replaceChildren(el("p", { class: "muted" }, "Push kan kun slås til i Live-tilstand.")); return; }
+  if (iosBrowserTab()) {
+    box.replaceChildren(el("p", { style: "margin-top:0" }, "På iPhone kommer push kun i appen på hjemmeskærmen."),
+      el("ol", { class: "steps-num" }, el("li", {}, "Tryk på Del-knappen i Safari, og vælg “Føj til hjemmeskærm”."),
+        el("li", {}, "Åbn Lejebolig fra hjemmeskærmen, og kom tilbage hertil (Indstillinger → Notifikationer).")));
+    return;
+  }
+  if (!pushSupported()) { box.replaceChildren(el("p", { class: "muted" }, "Denne browser kan ikke modtage push. Brug ntfy nedenfor.")); return; }
+  let info;
+  try { info = await api("/notify/webpush"); } catch (e) { box.replaceChildren(el("p", { class: "errors" }, e.message)); return; }
+  if (!info.public_key) {
+    box.replaceChildren(el("p", { class: "notice", style: "margin:0" }, "Workeren mangler sine push-nøgler (VAPID). Kør ", el("code", {}, "node worker/scripts/vapid-keys.mjs --set"), " én gang (se README)."));
+    return;
+  }
+  const reg = await registerServiceWorker();
+  let mine = reg ? await reg.pushManager.getSubscription() : null;
+  const here = mine && info.devices.find((d) => d.endpoint === mine.endpoint);
+  const blocked = Notification.permission === "denied";
+
+  const turnOn = async () => {
+    // First, while the tap still counts as the user's: iOS only asks from a tap.
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") { showErrors(errBox, [tr("Du har ikke givet lov til beskeder. Slå dem til i telefonens indstillinger under Notifikationer → Lejebolig.")]); return; }
+    try {
+      const r = reg || (await registerServiceWorker());
+      if (!r) throw new Error(tr("Service workeren kunne ikke startes"));
+      const key = keyBytes(info.public_key);
+      let sub = await r.pushManager.getSubscription();
+      if (sub && sub.options?.applicationServerKey && new Uint8Array(sub.options.applicationServerKey).join() !== key.join()) { await sub.unsubscribe(); sub = null; }
+      sub ??= await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      const res = await api("/notify/webpush/subscribe", { method: "POST", body: { subscription: sub.toJSON(), label: deviceLabel() } });
+      if (!res.ok) { showErrors(errBox, res.errors); return; }
+      toast("Push er slået til på denne enhed");
+      renderWebPush();
+    } catch (e) { showErrors(errBox, [e.message]); }
+  };
+  const turnOff = async (endpoint) => {
+    const res = await api("/notify/webpush/remove", { method: "POST", body: { endpoint } });
+    if (!res.ok) { showErrors(errBox, res.errors); return; }
+    if (mine && mine.endpoint === endpoint) { try { await mine.unsubscribe(); } catch { /* already gone */ } mine = null; }
+    toast("Enheden får ikke længere push");
+    renderWebPush();
+  };
+  const testBtn = el("button", { class: "btn", type: "button", disabled: !info.devices.length, onclick: async () => {
+    const res = await api("/notify/test", { method: "POST", body: {} });
+    if (res.ok) { showErrors(errBox, []); toast("Testbesked sendt"); } else { showErrors(errBox, res.errors); toast("Testbeskeden blev ikke sendt"); }
+  } }, icon("bell"), "Send testbesked");
+  const when = (iso) => new Date(iso).toLocaleString(LOCALE, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  box.replaceChildren(...[
+    el("p", { class: "muted", style: "margin-top:0" }, "Beskederne kommer direkte på denne enhed, ligesom fra en almindelig app. Et tryk på en besked åbner boligen her i appen."),
+    here ? el("p", { class: "push-state on" }, icon("check"), el("span", {}, "Push er slået til på denne enhed."))
+      : el("div", { class: "actions" }, el("button", { class: "btn primary", type: "button", disabled: blocked, onclick: turnOn }, icon("bell"), "Slå push til på denne enhed"),
+        blocked ? el("span", { class: "errors small" }, "Beskeder er blokeret for siden. Slå dem til i browserens eller telefonens indstillinger.") : null),
+    info.devices.length ? el("div", { class: "section" }, el("h3", {}, "Enheder med push"),
+      el("ul", { class: "plain-list devices" }, ...info.devices.map((d) => el("li", {},
+        el("div", {}, el("strong", {}, d.label || tr("Enhed")), mine && d.endpoint === mine.endpoint ? el("span", { class: "badge ok", style: "margin-left:8px" }, "Denne enhed") : null,
+          el("div", { class: "muted small" }, d.last_error ? `${tr("Seneste besked kom ikke frem")}: ${d.last_error}`
+            : d.last_ok_at ? `${tr("Seneste besked kom frem")} ${when(d.last_ok_at)}` : `${tr("Tilføjet")} ${when(d.created_at)}`)),
+        el("button", { class: "btn small", type: "button", onclick: () => turnOff(d.endpoint) }, "Fjern"))))) : null,
+    errBox,
+    el("div", { class: "actions section" }, testBtn)].filter(Boolean));
+}
+
 async function renderNotifyConnect() {
+  renderWebPush();
   const box = $("notify-connect");
   const errBox = el("p", { class: "errors" });
   const topicBox = el("div");
@@ -2329,9 +2422,19 @@ async function renderNotifyConnect() {
     : el("p", { class: "muted small" }, "Dit emne vises kun i Live-tilstand."));
   const testBtn = el("button", { class: "btn", type: "button", disabled: !live, onclick: async () => {
     const res = await api("/notify/test", { method: "POST", body: {} });
-    if (res.ok) { showErrors(errBox, []); toast("Testbesked sendt. Tjek ntfy-appen."); } else { showErrors(errBox, res.errors); toast("Testbeskeden blev ikke sendt"); }
+    if (res.ok) { showErrors(errBox, []); toast("Testbesked sendt"); } else { showErrors(errBox, res.errors); toast("Testbeskeden blev ikke sendt"); }
   } }, icon("bell"), "Send testbesked");
+  const nt = currentProfile().notify || {};
+  const ntfyOn = el("input", { type: "checkbox", checked: nt.ntfy !== false, disabled: !live });
+  const ntfyErr = el("p", { class: "errors" });
+  ntfyOn.addEventListener("change", async () => {
+    const p = currentProfile();
+    p.notify = { ...p.notify, ntfy: ntfyOn.checked };
+    if (!(await saveSetting("profile", p, ntfyErr))) ntfyOn.checked = !ntfyOn.checked;
+  });
   box.replaceChildren(
+    el("p", { class: "muted", style: "margin-top:0" }, "ntfy er en app, der også kan vise beskederne, fx som reserve mens du prøver push på denne enhed. Når push virker, kan du slå ntfy fra."),
+    el("label", { class: "check" }, ntfyOn, "Send også beskeder via ntfy"), ntfyErr,
     el("ol", { class: "steps-num" },
       el("li", {}, "Hent ntfy-appen: ", el("a", { href: "https://apps.apple.com/app/ntfy/id1625396347", target: "_blank", rel: "noopener" }, "App Store"), " · ",
         el("a", { href: "https://play.google.com/store/apps/details?id=io.heckel.ntfy", target: "_blank", rel: "noopener" }, "Google Play")),
@@ -3257,4 +3360,26 @@ translateDom(document.body);
   await refresh();
   if (!READONLY && MODE === "live" && state.settings && (!state.settings.profile || !state.settings.sources?.value?.length) && !wizardDone()) openWizard();
   setInterval(() => { if (!document.hidden && !sheet.open) load().catch(showLoadError); }, 60_000);
+  if (MODE === "live") registerServiceWorker();
+  openFromLink(location.search);
 })();
+
+/** "/?listing=cej:123" (from a push): show that listing, then tidy the address. */
+function openFromLink(search) {
+  const key = new URLSearchParams(search).get("listing");
+  if (!key) return;
+  history.replaceState(null, "", location.pathname + location.hash);
+  const l = state.overview?.listings.find((x) => `${x.source}:${x.id}` === key);
+  if (!l) { showTab("feed"); return; }
+  if (!location.hash.startsWith("#feed")) showTab("feed");
+  markSeen(l, true);
+  openListing(l);
+}
+// A tapped push while the app is already open: the service worker asks the page to show it.
+navigator.serviceWorker?.addEventListener("message", async (e) => {
+  if (e.data?.type !== "open") return;
+  const search = new URL(e.data.url, location.origin).search;
+  if (!state.overview || Date.now() - (state.loadedAt || 0) > 10_000) await load().catch(() => {});
+  if (sheet.open) sheet.close();
+  openFromLink(search);
+});

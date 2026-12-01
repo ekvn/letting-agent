@@ -238,7 +238,7 @@ export function validateProfile(value: unknown): string[] {
   }
   errors.push(...validateNotifyRules((p.notify ?? {}).rules));
   const nt = (p.notify ?? {}) as Record<string, unknown>;
-  for (const k of ["on_filtered", "on_low_score", "on_submitted", "on_skipped", "on_site_errors"]) {
+  for (const k of ["on_filtered", "on_low_score", "on_submitted", "on_skipped", "on_site_errors", "ntfy"]) {
     if (nt[k] !== undefined && typeof nt[k] !== "boolean") errors.push(`notify.${k} skal være true eller false`);
   }
   const q = nt.quiet_hours as Record<string, unknown> | undefined;

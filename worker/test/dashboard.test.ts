@@ -270,7 +270,7 @@ describe("notification test push", () => {
       return new Response("{}");
     });
     try {
-      expect((await send({ NTFY_TOPIC: "t" })).body).toEqual({ ok: true });
+      expect((await send({ NTFY_TOPIC: "t" })).body).toEqual({ ok: true, devices: 0, ntfy: true });
     } finally {
       spy.mockRestore();
     }

@@ -106,7 +106,7 @@ def process(
     threshold and in dry run (`live` is then True); every other check still applies."""
     search = profile.get("search", {})
     notify_cfg = profile.get("notify", {})
-    push = notify.with_preferences(push, notify_cfg, profile.get("country"), now)
+    push = notify.with_preferences(push, notify_cfg, profile.get("country"), now, listing)
     timings = {"detected": listing.get("detected_at", ""), "started": now().isoformat()}
     title = listing.get("title") or listing.get("address") or listing["id"]
     landlord = listing.get("landlord") or listing["source"]
