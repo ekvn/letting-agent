@@ -47,9 +47,11 @@ Med `-demo-listings` som startargument viser appen opdigtede boliger ("Udlejer A
 
 ## Design
 
-- Kold porcelænsbaggrund (#EEF1F5), hvide kort, natblå (#0E1A2B) til bundmenu, knapper og AI-kort, og én signalblå (#2F6BFF).
-- Avenir Next i hele appen.
-- AI-kuglen (blå, violet og cyan) er det eneste larmende element. Den sidder midt i bundmenuen og står for alt, hvad AI gør. Den drejer kun, mens AI eller et tjek arbejder, og står stille med "Reducer bevægelse".
+- Følger den grønne finans-dashboard-reference: lysegrå side (#F3F4F6), hvide kort med tynd kant og grå fod, og én dybgrøn (#168A4A) til alt valgt eller vigtigt. Det gælder fane, chips, knapper, grafens fremhævede søjle og dens infofelt.
+- Det grønne oversigtskort (som referencens "My balance") står øverst på forsiden. Hvide oversigtskort med fod-link står på Indsigt.
+- Liquid Glass på det, der svæver over indholdet: bundmenuen, runde knapper, kortets knapper og felter, handlingsbjælken på boligen og indtastningen i AI.
+- San Francisco i hele appen, skaleret med tekststørrelse.
+- AI-kuglen i grønne toner sidder midt i bundmenuen. Den drejer kun, mens AI eller et tjek arbejder.
 - Letting AI vælger altid selv boligerne ud fra spørgsmålet (`LettingCore.Ask`), så svarene kan efterprøves på alle telefoner. Telefonens egen AI skriver kun svaret omkring dem.
 
 Simulatoren kan ikke vise baggrundstjek af sig selv. Kør et i Xcodes debugger med:

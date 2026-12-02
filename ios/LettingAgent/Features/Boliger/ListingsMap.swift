@@ -77,7 +77,7 @@ struct MapScreen: View {
                 CircleButton(icon: "chevron.down", label: "Luk kortet") { dismiss() }
                 Spacer()
                 Text("\(records.count) boliger").font(Fonts.headline(15)).foregroundStyle(Theme.ink)
-                    .padding(.horizontal, 14).frame(height: 44).background(.regularMaterial, in: Capsule())
+                    .padding(.horizontal, 14).frame(height: 44).glassEffect(.regular, in: .capsule)
             }
             .padding(.horizontal, 20)
         }
@@ -88,7 +88,7 @@ struct MapScreen: View {
                         .buttonStyle(.plain)
                 }
                 Text("Placeringer er omtrentlige (postnummer)").font(Fonts.caption(12)).foregroundStyle(Theme.muted)
-                    .padding(.horizontal, 12).padding(.vertical, 6).background(.regularMaterial, in: Capsule())
+                    .padding(.horizontal, 12).padding(.vertical, 6).glassEffect(.regular, in: .capsule)
             }
             .padding(.horizontal, 20)
         }

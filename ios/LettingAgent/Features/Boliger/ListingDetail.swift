@@ -67,7 +67,7 @@ struct ListingDetail: View {
                 if let url = URL(string: r.listing.url) {
                     ShareLink(item: url) {
                         Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
-                            .frame(width: 44, height: 44).background(.regularMaterial, in: Circle())
+                            .frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
                     }
                     .accessibilityLabel("Del annoncen")
                 }
@@ -142,7 +142,7 @@ struct ListingDetail: View {
             if let s = model.score(r) {
                 HStack(alignment: .bottom, spacing: 16) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(s.value) %").font(Fonts.number(44)).foregroundStyle(Color(hex: 0x8FB4FF))
+                        Text("\(s.value) %").font(Fonts.number(44)).foregroundStyle(Theme.mint)
                         Text(s.label).font(Fonts.medium(14)).foregroundStyle(.white.opacity(0.75))
                     }
                     Spacer()
@@ -153,7 +153,7 @@ struct ListingDetail: View {
                     ForEach(s.wishes, id: \.wish) { w in
                         HStack(spacing: 10) {
                             Image(systemName: w.met == .yes ? "checkmark.circle.fill" : w.met == .no ? "xmark.circle.fill" : "questionmark.circle")
-                                .foregroundStyle(w.met == .yes ? Color(hex: 0x8FB4FF) : w.met == .no ? Color(hex: 0xFF9A90) : .white.opacity(0.45))
+                                .foregroundStyle(w.met == .yes ? Theme.mint : w.met == .no ? Color(hex: 0xFF9A90) : .white.opacity(0.45))
                             Text(w.wish).font(Fonts.medium(14)).foregroundStyle(.white)
                             Spacer()
                             Text(w.met == .unknown ? "ikke nævnt" : w.note).font(Fonts.caption(12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
@@ -169,12 +169,12 @@ struct ListingDetail: View {
                 Text("Tilføj ønsker – fx altan eller elevator – så vurderer AI'en, hvor godt boligen passer.")
                     .font(Fonts.body(14)).foregroundStyle(.white.opacity(0.85))
                 Button("Tilføj ønsker") { dismiss(); model.tab = .search }
-                    .font(Fonts.headline(14)).foregroundStyle(Color(hex: 0x8FB4FF))
+                    .font(Fonts.headline(14)).foregroundStyle(Theme.mint)
             }
         }
         .padding(18)
         .background(
-            LinearGradient(colors: [Color(hex: 0x0E1A2B), Color(hex: 0x15284A)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            Theme.greenCard,
             in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
@@ -194,7 +194,7 @@ struct ListingDetail: View {
                 Chart {
                     ForEach(Array(peers.enumerated()), id: \.offset) { i, p in
                         BarMark(x: .value("Bolig", String(i)), y: .value("kr./m²", p.1), width: .ratio(0.7))
-                            .foregroundStyle(p.0 == r.key ? Theme.accent : Theme.sky)
+                            .foregroundStyle(p.0 == r.key ? Charts.strong : Charts.soft)
                             .cornerRadius(4)
                     }
                     if let typical = model.price(r)?.typical {
@@ -257,9 +257,10 @@ struct ListingDetail: View {
             }
             .accessibilityLabel("Flere handlinger og AI")
         }
-        .padding(.horizontal, 20)
+        .padding(8)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 16)
         .padding(.top, 10)
-        .background(LinearGradient(colors: [Theme.paper.opacity(0), Theme.paper], startPoint: .top, endPoint: .center).ignoresSafeArea())
     }
 }
 
@@ -271,7 +272,7 @@ struct WishBars: View {
         HStack(alignment: .bottom, spacing: 5) {
             ForEach(Array(wishes.prefix(8).enumerated()), id: \.offset) { _, w in
                 RoundedRectangle(cornerRadius: 4)
-                    .fill(w.met == .yes ? Color(hex: 0x8FB4FF) : w.met == .no ? Color(hex: 0xFF9A90).opacity(0.8) : .white.opacity(0.18))
+                    .fill(w.met == .yes ? Theme.mint : w.met == .no ? Color(hex: 0xFF9A90).opacity(0.8) : .white.opacity(0.18))
                     .frame(width: 12, height: w.met == .yes ? 52 : w.met == .no ? 16 : 28)
             }
         }

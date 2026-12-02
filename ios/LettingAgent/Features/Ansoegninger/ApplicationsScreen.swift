@@ -93,19 +93,19 @@ struct ApplicationsScreen: View {
                 .frame(width: 64, height: 72)
                 .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Næste fremvisning").font(Fonts.caption(12)).foregroundStyle(Color(hex: 0x8FB4FF))
+                    Text("Næste fremvisning").font(Fonts.caption(12)).foregroundStyle(Theme.mint)
                     Text(r.listing.address ?? r.listing.title ?? "").font(Fonts.headline(17)).foregroundStyle(.white).lineLimit(1)
                     Text("kl. \(r.viewingAt!.formatted(.dateTime.hour().minute())), \(r.listing.landlord)").font(Fonts.body(14)).foregroundStyle(.white.opacity(0.75))
                 }
                 Spacer(minLength: 0)
                 Button { calendarFor = r.key } label: {
                     Image(systemName: "calendar.badge.plus").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.night)
-                        .frame(width: 44, height: 44).background(Color(hex: 0xD6E3FF), in: Circle())
+                        .frame(width: 44, height: 44).background(Color(hex: 0xE6F6EC), in: Circle())
                 }
                 .accessibilityLabel("Læg i kalenderen")
             }
             .padding(16)
-            .background(LinearGradient(colors: [Color(hex: 0x0E1A2B), Color(hex: 0x15284A)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            .background(Theme.greenCard,
                         in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
         .buttonStyle(.plain)

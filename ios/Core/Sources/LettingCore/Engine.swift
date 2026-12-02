@@ -184,6 +184,10 @@ public enum Engine {
                 for l in listings {
                     seen.insert(l.key)
                     if var r = snap.records[l.key] {
+                        // Facts the list does not show but the listing page did (zip, m²) are kept.
+                        var l = l
+                        if l.zip == nil { l.zip = r.listing.zip ?? r.facts?.zip }
+                        if l.m2 == nil { l.m2 = r.listing.m2 ?? r.facts?.m2 }
                         r.listing = l
                         r.lastSeenAt = now
                         r.present = true
@@ -207,6 +211,8 @@ public enum Engine {
             for (key, facts) in f.details {
                 guard var r = snap.records[key] else { continue }
                 r.facts = facts
+                if r.listing.zip == nil { r.listing.zip = facts.zip }
+                if r.listing.m2 == nil { r.listing.m2 = facts.m2 }
                 r.detailState = .fetched
                 r.detailAttempts += 1
                 snap.records[key] = r
@@ -266,7 +272,7 @@ public enum Engine {
         let s = catalogue?.source(r.listing.sourceId)
         let hasPage = s?.detail != nil && r.listing.url != s?.list.url.absoluteString
         // A page that failed twice is judged without rejecting what it would have told (D-9).
-        let final = !hasPage ? false : r.detailState == .fetched
+        let final = !hasPage ? (s?.strict ?? false) : r.detailState == .fetched
         var reasons = Filters.check(r.listing, facts: r.facts, search: search, final: final)
         if let place = search.commute, let max = place.maxMinutes, r.commuteKey == place.key, let minutes = r.commuteMinutes, minutes > max {
             reasons.append("pendlertid \(minutes) min er over \(max) min")

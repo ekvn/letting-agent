@@ -39,6 +39,12 @@ Ukendte felter ignoreres, så en nyere app kan få flere felter uden at bryde æ
 
 ## Felter
 
+Fra revision 2:
+
+- `detail.fields.zip` og `detail.fields.m2`: postnummer og m² fra boligens egen side, til udlejere hvis liste ikke viser dem (Taurus). Ældre apps ignorerer felterne.
+- `detail.source: "html"`: mønstrene læser sidens kildekode i stedet for den synlige tekst. Bruges når tallene kun står som data i et script (Balders aconto).
+- `list.type: "auto"` med `link_key` (fx `"/lejeboliger/"`): appen finder selv annoncerne ud fra links og gætter oplysningerne ud fra teksten. Bruges til sider, brugeren selv tilføjer, og kan bruges i kataloget, hvis en udlejers side er for uregelmæssig til faste regler.
+
 - `min_interval_minutes`: minimum mellem to tjek af udlejeren fra én telefon. Mindst 15. Heimstaden har 30, fordi siden er tung (ca. 1,4 MB).
 - `list.skip_when`: boliger, der springes over, fx p-pladser.
 - `list.open_when`: hvornår en annonce er åben for henvendelser.

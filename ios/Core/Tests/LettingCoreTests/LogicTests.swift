@@ -181,15 +181,15 @@ import Testing
 
     @Test func theCatalogueIsValid() throws {
         let c = try Catalogue.parse(bundled)
-        #expect(c.sources.map(\.id) == ["capitalbolig", "cej", "cityapartment", "heimstaden", "kereby"])
+        #expect(c.sources.map(\.id) == ["balder", "capitalbolig", "cej", "cityapartment", "heimstaden", "kereby", "taurus"])
         #expect(c.sources.allSatisfy { $0.detail != nil })
         #expect(c.source("heimstaden")?.intervalMinutes == 30)
     }
 
     @Test func acceptsOnlyNewerValidFiles() throws {
         let current = try Catalogue.parse(bundled)
-        let newer = edited { $0["revision"] = 2 }
-        #expect(Catalogue.accept(newer, over: current)?.revision == 2)
+        let newer = edited { $0["revision"] = 20 }
+        #expect(Catalogue.accept(newer, over: current)?.revision == 20)
         #expect(Catalogue.accept(bundled, over: current) == nil) // same revision
         #expect(Catalogue.accept(Data("{not json".utf8), over: current) == nil)
         #expect(Catalogue.accept(edited { $0["revision"] = 3; $0["schema"] = 2 }, over: current) == nil)
@@ -216,14 +216,14 @@ import Testing
     }
 
     @Test func choiceFallsBack() {
-        let newer = edited { $0["revision"] = 2 }
-        #expect(CatalogueChoice.choose(bundled: bundled, lastWorking: nil, fetched: nil).catalogue.revision == 1)
+        let newer = edited { $0["revision"] = 20 }
+        #expect(CatalogueChoice.choose(bundled: bundled, lastWorking: nil, fetched: nil).catalogue.revision == 2)
         let fetched = CatalogueChoice.choose(bundled: bundled, lastWorking: nil, fetched: newer)
-        #expect(fetched.catalogue.revision == 2 && fetched.saveAsLastWorking == newer)
+        #expect(fetched.catalogue.revision == 20 && fetched.saveAsLastWorking == newer)
         let broken = CatalogueChoice.choose(bundled: bundled, lastWorking: newer, fetched: Data("x".utf8))
-        #expect(broken.catalogue.revision == 2 && broken.saveAsLastWorking == nil)
+        #expect(broken.catalogue.revision == 20 && broken.saveAsLastWorking == nil)
         let older = CatalogueChoice.choose(bundled: bundled, lastWorking: newer, fetched: bundled)
-        #expect(older.catalogue.revision == 2)
+        #expect(older.catalogue.revision == 20)
     }
 
     @Test func backoff() {

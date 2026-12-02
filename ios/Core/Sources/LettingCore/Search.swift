@@ -122,7 +122,8 @@ public enum Filters {
     public static func check(_ l: Listing, facts: DetailFacts? = nil, search s: Search, final: Bool) -> [String] {
         var reasons: [String] = []
         if !l.open { reasons.append("annoncen er ikke åben for henvendelser") }
-        if !(s.zipCodes.isEmpty && s.areas.isEmpty),
+        // Without a postcode yet (it may be on the listing's own page), the area waits for the page.
+        if !(s.zipCodes.isEmpty && s.areas.isEmpty), final || l.zip != nil,
            !(zipMatches(l.zip, s.zipCodes) || areaMatches(city: l.city, address: l.address, s.areas)) {
             let where_ = [l.zip, l.city].compactMap { $0 }.joined(separator: " ")
             reasons.append("område (\(where_.isEmpty ? "ukendt" : where_)) er ikke på listen")

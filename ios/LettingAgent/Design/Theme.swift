@@ -1,33 +1,41 @@
 import LettingCore
 import SwiftUI
 
-/// Letting Agent's look: cool porcelain paper, white cards, night-blue chrome and one signal blue.
-/// Avenir Next throughout (geometric, friendly, ships with iOS). The AI orb is the one loud element.
+/// Letting Agent's look, after the green finance dashboard the user chose as reference: light grey page,
+/// white cards with soft footers, one deep green for everything selected or important, Liquid Glass for
+/// what floats above the content. San Francisco throughout.
 nonisolated enum Theme {
-    /// Page background: cool porcelain.
-    static let paper = Color(light: 0xEEF1F5, dark: 0x0B111B)
+    /// Page background: light grey.
+    static let paper = Color(light: 0xF3F4F6, dark: 0x0B0F0D)
     /// Cards and sheets.
-    static let card = Color(light: 0xFFFFFF, dark: 0x151D2A)
-    /// A quieter surface inside cards (spec chips, inputs).
-    static let well = Color(light: 0xF3F5F9, dark: 0x1C2636)
-    /// Night blue: the tab bar, dark AI cards and primary buttons.
-    static let night = Color(light: 0x0E1A2B, dark: 0x1E2A3D)
-    /// Signal blue: the one accent.
-    static let accent = Color(light: 0x2F6BFF, dark: 0x6E9BFF)
-    /// Pale sky: match badges and selected chips.
-    static let sky = Color(light: 0xD6E3FF, dark: 0x22355C)
-    static let skyText = Color(light: 0x1846C4, dark: 0xB9CEFF)
-    static let ink = Color(light: 0x0E1A2B, dark: 0xEEF2F8)
-    static let muted = Color(light: 0x667085, dark: 0x93A0B4)
-    static let line = Color(light: 0xE2E6EE, dark: 0x253043)
-    static let ok = Color(light: 0x1D8049, dark: 0x4CC38A)
+    static let card = Color(light: 0xFFFFFF, dark: 0x161C19)
+    /// A quieter surface inside cards (spec chips, inputs, card footers).
+    static let well = Color(light: 0xF5F6F7, dark: 0x1E2622)
+    /// Deep green: the one accent. Selected tabs and chips, primary buttons, charts, highlights.
+    static let accent = Color(light: 0x168A4A, dark: 0x3FCB7E)
+    /// The darker end of the green card gradient.
+    static let deep = Color(hex: 0x0D5C31)
+    /// Filled controls (was night blue): the same green, so "selected" always reads green.
+    static let night = accent
+    /// Pale green: match badges, percent pills, icon tiles.
+    static let sky = Color(light: 0xE4F5EA, dark: 0x1C3A28)
+    static let skyText = Color(light: 0x137A41, dark: 0x9BE7BA)
+    static let ink = Color(light: 0x111827, dark: 0xEEF2EF)
+    static let muted = Color(light: 0x6B7280, dark: 0x96A39C)
+    static let line = Color(light: 0xE5E7EB, dark: 0x27312C)
+    static let ok = Color(light: 0x16A34A, dark: 0x4ADE80)
     static let warn = Color(light: 0x9A5B00, dark: 0xF5C26E)
-    static let bad = Color(light: 0xB3261E, dark: 0xFF9A90)
+    static let bad = Color(light: 0xDC2626, dark: 0xFF9A90)
 
-    /// The orb's colours: blue, violet and cyan, like light on water.
-    static let orb: [Color] = [Color(hex: 0x2F6BFF), Color(hex: 0x8B5CF6), Color(hex: 0x22D3EE), Color(hex: 0x60A5FA), Color(hex: 0x2F6BFF)]
+    /// The green card, like the reference's "My balance".
+    static let greenCard = LinearGradient(colors: [Color(hex: 0x1C9A55), Color(hex: 0x0D5C31)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    /// Light text and accents on the green card.
+    static let mint = Color(hex: 0xBDF2D2)
 
-    static func scoreColor(_ v: Int) -> Color { v >= 70 ? accent : v >= 45 ? Color(light: 0x5B7BD6, dark: 0x8FA9EE) : warn }
+    /// The AI orb: emerald, mint and teal.
+    static let orb: [Color] = [Color(hex: 0x16A34A), Color(hex: 0x6EE7B7), Color(hex: 0x0EA5A4), Color(hex: 0x86EFAC), Color(hex: 0x16A34A)]
+
+    static func scoreColor(_ v: Int) -> Color { v >= 70 ? accent : v >= 45 ? Color(light: 0x4E9A6F, dark: 0x7FD3A2) : warn }
 
     // Back-compat names used by older views.
     static var background: Color { paper }
@@ -46,15 +54,18 @@ nonisolated extension Color {
     }
 }
 
-/// Avenir Next at Dynamic Type sizes.
+/// San Francisco, scaled with Dynamic Type.
 enum Fonts {
-    static func display(_ size: CGFloat = 32) -> Font { .custom("AvenirNext-DemiBold", size: size, relativeTo: .largeTitle) }
-    static func title(_ size: CGFloat = 22) -> Font { .custom("AvenirNext-DemiBold", size: size, relativeTo: .title2) }
-    static func headline(_ size: CGFloat = 17) -> Font { .custom("AvenirNext-DemiBold", size: size, relativeTo: .headline) }
-    static func body(_ size: CGFloat = 16) -> Font { .custom("AvenirNext-Regular", size: size, relativeTo: .body) }
-    static func medium(_ size: CGFloat = 15) -> Font { .custom("AvenirNext-Medium", size: size, relativeTo: .subheadline) }
-    static func caption(_ size: CGFloat = 13) -> Font { .custom("AvenirNext-Medium", size: size, relativeTo: .caption) }
-    static func number(_ size: CGFloat = 28) -> Font { .custom("AvenirNext-Bold", size: size, relativeTo: .title).monospacedDigit() }
+    private static func sf(_ size: CGFloat, _ weight: Font.Weight, _ style: UIFont.TextStyle) -> Font {
+        .system(size: UIFontMetrics(forTextStyle: style).scaledValue(for: size), weight: weight)
+    }
+    static func display(_ size: CGFloat = 32) -> Font { sf(size, .semibold, .largeTitle) }
+    static func title(_ size: CGFloat = 22) -> Font { sf(size, .semibold, .title2) }
+    static func headline(_ size: CGFloat = 17) -> Font { sf(size, .semibold, .headline) }
+    static func body(_ size: CGFloat = 16) -> Font { sf(size, .regular, .body) }
+    static func medium(_ size: CGFloat = 15) -> Font { sf(size, .medium, .subheadline) }
+    static func caption(_ size: CGFloat = 13) -> Font { sf(size, .medium, .caption1) }
+    static func number(_ size: CGFloat = 28) -> Font { sf(size, .semibold, .title1).monospacedDigit() }
 }
 
 enum Format {
@@ -113,6 +124,7 @@ extension View {
         self.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.line.opacity(0.8)))
     }
 
     func screenBackground() -> some View {
@@ -159,14 +171,15 @@ struct FilterChip: View {
                         .font(Fonts.caption(12))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
-                        .background(selected ? Color.white.opacity(0.2) : Theme.sky, in: Capsule())
+                        .background(selected ? Color.white.opacity(0.25) : Theme.sky, in: Capsule())
                 }
             }
             .font(Fonts.medium(14))
             .foregroundStyle(selected ? Color.white : Theme.ink)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(selected ? Theme.night : Theme.card, in: Capsule())
+            .background(selected ? Theme.accent : Theme.card, in: Capsule())
+            .overlay(Capsule().strokeBorder(selected ? .clear : Theme.line))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -187,7 +200,7 @@ struct MatchBadge: View {
         .foregroundStyle(Theme.skyText)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(onPhoto ? AnyShapeStyle(Color(hex: 0xD6E3FF)) : AnyShapeStyle(Theme.sky), in: Capsule())
+        .background(onPhoto ? AnyShapeStyle(Color(hex: 0xE6F6EC)) : AnyShapeStyle(Theme.sky), in: Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(score.value) procent match, \(score.label)")
     }
@@ -212,14 +225,14 @@ struct CircleButton: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(filled ? Color.white : Theme.ink)
                 .frame(width: 44, height: 44)
-                .background(filled ? AnyShapeStyle(Theme.night) : AnyShapeStyle(.regularMaterial), in: Circle())
+                .glassEffect(filled ? .regular.tint(Theme.accent).interactive() : .regular.interactive(), in: .circle)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
     }
 }
 
-/// The primary action: a night-blue pill.
+/// The primary action: a green pill.
 struct PillButtonStyle: ButtonStyle {
     var color: Color = Theme.night
 

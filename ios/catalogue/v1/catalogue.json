@@ -1,13 +1,93 @@
 {
   "schema": 1,
-  "revision": 1,
+  "revision": 2,
   "published": "2026-12-01",
   "sources": [
+    {
+      "id": "balder",
+      "landlord": "Balder",
+      "website": "https://www.balder.dk",
+      "area": {
+        "da": "København og omegn",
+        "en": "Copenhagen and surroundings"
+      },
+      "description": {
+        "da": "Stor udlejer af nyere lejligheder. Du booker selv en fremvisning fra annoncen.",
+        "en": "Large landlord of newer flats. You book a viewing yourself from the listing."
+      },
+      "min_interval_minutes": 30,
+      "list": {
+        "type": "html",
+        "url": "https://www.balder.dk/lejeboliger",
+        "item_selector": "a[href^='/lejeboliger/']",
+        "fields": {
+          "id": {
+            "attr": "href",
+            "regex": "/lejeboliger/([^/?#]+)"
+          },
+          "url": {
+            "attr": "href"
+          },
+          "zip": {
+            "text": true,
+            "regex": ",\\s*(\\d{4})\\b"
+          },
+          "city": {
+            "text": true,
+            "regex": "^(?:Billeder af boligen\\s+)?(.+?)\\s*,\\s*\\d{4}"
+          },
+          "address": {
+            "text": true,
+            "regex": "\\d{4}\\s+(.+?)\\s+\\d+(?:[.,]\\d+)?\\s*kvm"
+          },
+          "title": {
+            "text": true,
+            "regex": "\\d{4}\\s+(.+?)\\s+\\d+(?:[.,]\\d+)?\\s*kvm"
+          },
+          "m2": {
+            "text": true,
+            "regex": "(\\d+(?:[.,]\\d+)?)\\s*kvm"
+          },
+          "rooms": {
+            "text": true,
+            "regex": "(\\d+)\\s*vær"
+          },
+          "rent": {
+            "text": true,
+            "regex": "pr\\.\\s*md\\.\\s*([\\d.]+)\\s*kr"
+          },
+          "images": {
+            "selector": "img",
+            "attr": "src",
+            "all": true
+          }
+        }
+      },
+      "detail": {
+        "type": "text_regex",
+        "source": "html",
+        "fields": {
+          "utilities": {
+            "sum_regex": [
+              "rent.{2,4}:\\d+,.{1,3}payment_water.{2,4}:(\\d+)",
+              "payment_water.{2,4}:\\d+,.{1,3}payment_heating.{2,4}:(\\d+)"
+            ]
+          },
+          "available_from": {
+            "regex": "acquisition_date.{2,4}:.{1,2}(\\d{4}-\\d{2}-\\d{2})",
+            "date": true
+          }
+        }
+      }
+    },
     {
       "id": "capitalbolig",
       "landlord": "Capital Bolig",
       "website": "https://capitalbolig.dk",
-      "area": {"da": "København", "en": "Copenhagen"},
+      "area": {
+        "da": "København",
+        "en": "Copenhagen"
+      },
       "description": {
         "da": "Du kontakter selv udlejningskonsulenten fra annoncen.",
         "en": "You contact the letting agent yourself from the listing."
@@ -16,23 +96,57 @@
         "type": "html",
         "url": "https://capitalbolig.dk/ledige-lejemaal/",
         "item_selector": "li[data-post-card-id]",
-        "skip_when": {"id": "^udlejning-af-(p-pladser|parkering|garage|carport|depotrum|kælder|pulterrum)"},
+        "skip_when": {
+          "id": "^udlejning-af-(p-pladser|parkering|garage|carport|depotrum|kælder|pulterrum)"
+        },
         "fields": {
-          "id": {"selector": "a.fusion-column-anchor", "attr": "href", "regex": "/bolig/([^/]+)/"},
-          "url": {"selector": "a.fusion-column-anchor", "attr": "href"},
-          "title": {"text": true, "regex": "^(.+?\\d{4} [^\\d]+?)\\s+\\d+(?:[.,]\\d+)?\\s*m2"},
-          "address": {"text": true, "regex": "^(.+?\\d{4} [^\\d]+?)\\s+\\d+(?:[.,]\\d+)?\\s*m2"},
-          "m2": {"text": true, "regex": "\\b(\\d+(?:[.,]\\d+)?)\\s*m2"},
-          "rooms": {"text": true, "regex": "\\b(\\d+)\\s*værelser"}
+          "id": {
+            "selector": "a.fusion-column-anchor",
+            "attr": "href",
+            "regex": "/bolig/([^/]+)/"
+          },
+          "url": {
+            "selector": "a.fusion-column-anchor",
+            "attr": "href"
+          },
+          "title": {
+            "text": true,
+            "regex": "^(.+?\\d{4} [^\\d]+?)\\s+\\d+(?:[.,]\\d+)?\\s*m2"
+          },
+          "address": {
+            "text": true,
+            "regex": "^(.+?\\d{4} [^\\d]+?)\\s+\\d+(?:[.,]\\d+)?\\s*m2"
+          },
+          "m2": {
+            "text": true,
+            "regex": "\\b(\\d+(?:[.,]\\d+)?)\\s*m2"
+          },
+          "rooms": {
+            "text": true,
+            "regex": "\\b(\\d+)\\s*værelser"
+          }
         }
       },
       "detail": {
         "type": "text_regex",
         "fields": {
-          "description": {"regex": "Om boligen (.*?) Se billeder"},
-          "rent": {"regex": "Husleje ([\\d.,]+) kr", "number": true},
-          "utilities": {"sum_regex": ["Aconto varme ([\\d.,]+|Inkl)", "Aconto vand ([\\d.,]+|Inkl)"]},
-          "available_from": {"regex": "Overtagelsesdato (\\d{2}/\\d{2}/\\d{4})", "date": true}
+          "description": {
+            "regex": "Om boligen (.*?) Se billeder"
+          },
+          "rent": {
+            "regex": "Husleje ([\\d.,]+) kr",
+            "number": true
+          },
+          "utilities": {
+            "sum_regex": [
+              "Aconto varme ([\\d.,]+|Inkl)",
+              "Aconto vand ([\\d.,]+|Inkl)"
+            ]
+          },
+          "available_from": {
+            "regex": "Overtagelsesdato (\\d{2}/\\d{2}/\\d{4})",
+            "date": true
+          }
         }
       }
     },
@@ -40,7 +154,10 @@
       "id": "cej",
       "landlord": "CEJ Udlejning",
       "website": "https://udlejning.cej.dk",
-      "area": {"da": "København og Sjælland", "en": "Copenhagen and Zealand"},
+      "area": {
+        "da": "København og Sjælland",
+        "en": "Copenhagen and Zealand"
+      },
       "description": {
         "da": "Stor udlejer. Du søger selv via udlejerens kontaktformular.",
         "en": "Large letting agent. You apply yourself through the landlord's contact form."
@@ -65,12 +182,19 @@
           "status_detail": "statusDescriptor",
           "images": "photos"
         },
-        "open_when": {"status": "available", "status_detail": null}
+        "open_when": {
+          "status": "available",
+          "status_detail": null
+        }
       },
       "detail": {
         "type": "embedded_json",
         "marker": "window.__remixContext = ",
-        "root": ["state", "loaderData", "routes/residences/residence"],
+        "root": [
+          "state",
+          "loaderData",
+          "routes/residences/residence"
+        ],
         "fields": {
           "description": "description",
           "utilities": "onAccountMonthly.amount"
@@ -81,7 +205,10 @@
       "id": "cityapartment",
       "landlord": "City Apartment",
       "website": "https://cityapartment.dk",
-      "area": {"da": "København (også udenfor)", "en": "Copenhagen (also outside)"},
+      "area": {
+        "da": "København (også udenfor)",
+        "en": "Copenhagen (also outside)"
+      },
       "description": {
         "da": "Du søger selv via udlejerens formular.",
         "en": "You apply yourself through the landlord's form."
@@ -91,28 +218,70 @@
         "url": "https://cityapartment.dk/apartment-rentals-copenhagen/",
         "item_selector": "div.type-cityapartments",
         "fields": {
-          "id": {"attr": "class", "regex": "post-(\\d+)"},
-          "url": {"selector": "a[href*='/cityapartments/']", "attr": "href"},
-          "title": {"text": true, "regex": "(\\d+-room apartment in .+?)\\s+\\d+\\s*m²"},
-          "address": {"text": true, "regex": "m²\\s+(.+?)\\s+Zip code"},
-          "zip": {"text": true, "regex": "Zip code\\s*(\\d{4})"},
-          "available_from": {"text": true, "regex": "Available from\\s*(\\d{2}/\\d{2}/\\d{4})"},
-          "rent": {"text": true, "regex": "(\\d[\\d.,]*)\\s*DKK"},
-          "m2": {"text": true, "regex": "(\\d+)\\s*m²"},
-          "rooms": {"text": true, "regex": "(\\d+)-room"},
-          "images": {"selector": "img.swiper-slide-image", "attr": "data-lazy-src", "all": true}
+          "id": {
+            "attr": "class",
+            "regex": "post-(\\d+)"
+          },
+          "url": {
+            "selector": "a[href*='/cityapartments/']",
+            "attr": "href"
+          },
+          "title": {
+            "text": true,
+            "regex": "(\\d+-room apartment in .+?)\\s+\\d+\\s*m²"
+          },
+          "address": {
+            "text": true,
+            "regex": "m²\\s+(.+?)\\s+Zip code"
+          },
+          "zip": {
+            "text": true,
+            "regex": "Zip code\\s*(\\d{4})"
+          },
+          "available_from": {
+            "text": true,
+            "regex": "Available from\\s*(\\d{2}/\\d{2}/\\d{4})"
+          },
+          "rent": {
+            "text": true,
+            "regex": "(\\d[\\d.,]*)\\s*DKK"
+          },
+          "m2": {
+            "text": true,
+            "regex": "(\\d+)\\s*m²"
+          },
+          "rooms": {
+            "text": true,
+            "regex": "(\\d+)-room"
+          },
+          "images": {
+            "selector": "img.swiper-slide-image",
+            "attr": "data-lazy-src",
+            "all": true
+          }
         }
       },
       "detail": {
         "type": "text_regex",
         "fields": {
-          "description": {"regex": "About (.*?) \\d[\\d.,]* DKK/md\\."},
-          "rent": {"regex": "(\\d[\\d.,]*) DKK/md\\. Heating", "number": true},
+          "description": {
+            "regex": "About (.*?) \\d[\\d.,]* DKK/md\\."
+          },
+          "rent": {
+            "regex": "(\\d[\\d.,]*) DKK/md\\. Heating",
+            "number": true
+          },
           "utilities": {
-            "sum_regex": ["Heating (\\d[\\d.,]*|Included)", "Water (\\d[\\d.,]*|Included)"],
+            "sum_regex": [
+              "Heating (\\d[\\d.,]*|Included)",
+              "Water (\\d[\\d.,]*|Included)"
+            ],
             "direct_if": "(Heating|Water)\\s+(Water\\s+)?not included"
           },
-          "available_from": {"regex": "Available from (\\d{2}/\\d{2}/\\d{4})", "date": true}
+          "available_from": {
+            "regex": "Available from (\\d{2}/\\d{2}/\\d{4})",
+            "date": true
+          }
         }
       }
     },
@@ -120,7 +289,10 @@
       "id": "heimstaden",
       "landlord": "Heimstaden",
       "website": "https://www.heimstaden.dk",
-      "area": {"da": "Hele Danmark", "en": "All of Denmark"},
+      "area": {
+        "da": "Hele Danmark",
+        "en": "All of Denmark"
+      },
       "description": {
         "da": "Stor udlejer med boliger i hele landet. Du beder selv om en fremvisning fra annoncen.",
         "en": "Large landlord with homes across the country. You ask for a viewing yourself from the listing."
@@ -131,27 +303,72 @@
         "url": "https://www.heimstaden.dk/ledige-lejeboliger/",
         "item_selector": "a.rental-element",
         "fields": {
-          "id": {"selector": ".rental-no", "text": true},
-          "url": {"attr": "href"},
-          "title": {"attr": "title", "regex": "Lejebolig på (.*)"},
-          "address": {"attr": "title", "regex": "Lejebolig på (.*)"},
-          "zip": {"selector": ".rental-title-zip", "text": true},
-          "rent": {"selector": ".details strong", "text": true},
-          "rooms": {"text": true, "regex": "(\\d+)\\s*vær"},
-          "m2": {"text": true, "regex": "(\\d+)\\s*m²"},
-          "available_from": {"text": true, "regex": "(\\d{2}-\\d{2}-\\d{4}|Ledig nu)"},
-          "images": {"selector": "img", "attr": "src", "all": true}
+          "id": {
+            "selector": ".rental-no",
+            "text": true
+          },
+          "url": {
+            "attr": "href"
+          },
+          "title": {
+            "attr": "title",
+            "regex": "Lejebolig på (.*)"
+          },
+          "address": {
+            "attr": "title",
+            "regex": "Lejebolig på (.*)"
+          },
+          "zip": {
+            "selector": ".rental-title-zip",
+            "text": true
+          },
+          "rent": {
+            "selector": ".details strong",
+            "text": true
+          },
+          "rooms": {
+            "text": true,
+            "regex": "(\\d+)\\s*vær"
+          },
+          "m2": {
+            "text": true,
+            "regex": "(\\d+)\\s*m²"
+          },
+          "available_from": {
+            "text": true,
+            "regex": "(\\d{2}-\\d{2}-\\d{4}|Ledig nu)"
+          },
+          "images": {
+            "selector": "img",
+            "attr": "src",
+            "all": true
+          }
         }
       },
       "detail": {
         "type": "text_regex",
         "container": "main",
-        "remove": [".sidebar-contact"],
+        "remove": [
+          ".sidebar-contact"
+        ],
         "fields": {
-          "description": {"regex": "Lejemålsnr\\. [\\d-]+ (.*?) Boligdata"},
-          "rent": {"regex": "Husleje \\(pr\\. md\\.\\) ([\\d.,]+) kr", "number": true},
-          "utilities": {"sum_regex": ["A/C [^()]+? \\(pr\\. md\\.\\) ([\\d.,]+) kr"], "zero_if": "Husleje \\(pr\\. md\\.\\)"},
-          "available_from": {"regex": "Ledig fra (\\d{2}-\\d{2}-\\d{4})", "date": true}
+          "description": {
+            "regex": "Lejemålsnr\\. [\\d-]+ (.*?) Boligdata"
+          },
+          "rent": {
+            "regex": "Husleje \\(pr\\. md\\.\\) ([\\d.,]+) kr",
+            "number": true
+          },
+          "utilities": {
+            "sum_regex": [
+              "A/C [^()]+? \\(pr\\. md\\.\\) ([\\d.,]+) kr"
+            ],
+            "zero_if": "Husleje \\(pr\\. md\\.\\)"
+          },
+          "available_from": {
+            "regex": "Ledig fra (\\d{2}-\\d{2}-\\d{4})",
+            "date": true
+          }
         }
       }
     },
@@ -159,7 +376,10 @@
       "id": "kereby",
       "landlord": "Kereby",
       "website": "https://kereby.dk",
-      "area": {"da": "København", "en": "Copenhagen"},
+      "area": {
+        "da": "København",
+        "en": "Copenhagen"
+      },
       "description": {
         "da": "Herskabelige og nyere lejligheder. Du booker selv en fremvisning fra annoncen.",
         "en": "Period and newer flats. You book a viewing yourself from the listing."
@@ -169,27 +389,143 @@
         "url": "https://kereby.dk/bolig/",
         "item_selector": "article.jorato-case-card",
         "fields": {
-          "id": {"attr": "data-card-id"},
-          "status": {"attr": "data-state"},
-          "zip": {"attr": "data-zip"},
-          "rooms": {"attr": "data-rooms"},
-          "rent": {"attr": "data-rent"},
-          "m2": {"attr": "data-size"},
-          "url": {"selector": "a.jorato-case-card__link", "attr": "href"},
-          "title": {"selector": ".jorato-case-card__headline", "text": true},
-          "address": {"selector": ".jorato-case-card__location-text", "text": true},
-          "images": {"selector": "img.jorato-case-card__slide-img", "attr": "src", "all": true}
+          "id": {
+            "attr": "data-card-id"
+          },
+          "status": {
+            "attr": "data-state"
+          },
+          "zip": {
+            "attr": "data-zip"
+          },
+          "rooms": {
+            "attr": "data-rooms"
+          },
+          "rent": {
+            "attr": "data-rent"
+          },
+          "m2": {
+            "attr": "data-size"
+          },
+          "url": {
+            "selector": "a.jorato-case-card__link",
+            "attr": "href"
+          },
+          "title": {
+            "selector": ".jorato-case-card__headline",
+            "text": true
+          },
+          "address": {
+            "selector": ".jorato-case-card__location-text",
+            "text": true
+          },
+          "images": {
+            "selector": "img.jorato-case-card__slide-img",
+            "attr": "src",
+            "all": true
+          }
         },
-        "open_when": {"status": "available"}
+        "open_when": {
+          "status": "available"
+        }
       },
       "detail": {
         "type": "embedded_json",
         "marker": "console.log(\"[jorato-templates] case snapshot\", ",
-        "root": ["channel"],
+        "root": [
+          "channel"
+        ],
         "fields": {
-          "description": ["descriptions.tenancy", "descriptions.property", "descriptions.area"],
+          "description": [
+            "descriptions.tenancy",
+            "descriptions.property",
+            "descriptions.area"
+          ],
           "available_from": "availableFrom",
-          "utilities": {"sum": "expenses", "value": "amount.value"}
+          "utilities": {
+            "sum": "expenses",
+            "value": "amount.value"
+          }
+        }
+      }
+    },
+    {
+      "id": "taurus",
+      "landlord": "Taurus",
+      "website": "https://www.taurus.dk",
+      "area": {
+        "da": "Hele Danmark",
+        "en": "All of Denmark"
+      },
+      "description": {
+        "da": "Udlejer med boliger i mange byer. Du kontakter selv udlejningen fra annoncen.",
+        "en": "Landlord with homes in many towns. You contact the letting team yourself from the listing."
+      },
+      "list": {
+        "type": "html",
+        "url": "https://www.taurus.dk/boligudlejning/ledige-lejemal/",
+        "item_selector": "a.rental-item",
+        "fields": {
+          "id": {
+            "attr": "href",
+            "regex": "id=(\\d+)"
+          },
+          "url": {
+            "attr": "href"
+          },
+          "rent": {
+            "text": true,
+            "regex": "^\\s*([\\d.]+),-"
+          },
+          "title": {
+            "text": true,
+            "regex": ",-\\s+(.+?)\\s+\\S+\\s+-\\s+\\d+\\s*vær"
+          },
+          "rooms": {
+            "text": true,
+            "regex": "(\\d+)\\s*vær"
+          },
+          "address": {
+            "text": true,
+            "regex": "vær\\.\\s*-\\s*(.+?),\\s*[^,]+$"
+          },
+          "city": {
+            "text": true,
+            "regex": "vær\\.\\s*-\\s*.+?,\\s*([^,]+)$"
+          },
+          "images": {
+            "selector": "img",
+            "attr": "src",
+            "all": true
+          }
+        }
+      },
+      "detail": {
+        "type": "text_regex",
+        "fields": {
+          "description": {
+            "regex": "« » (.*?) Er du interesseret"
+          },
+          "zip": {
+            "regex": "Postnummer : (\\d{4})"
+          },
+          "m2": {
+            "regex": "Boligareal \\(m2\\) : (\\d+(?:[.,]\\d+)?)",
+            "number": true
+          },
+          "rent": {
+            "regex": "Husleje \\(mdl\\.\\) : ([\\d.]+),-",
+            "number": true
+          },
+          "utilities": {
+            "sum_regex": [
+              "A/C forbrug : ([\\d.]+),-"
+            ]
+          },
+          "available_from": {
+            "regex": "Overtagelsesdato : (\\d{1,2}\\.\\d{1,2}\\.\\d{4})",
+            "date": true
+          }
         }
       }
     }

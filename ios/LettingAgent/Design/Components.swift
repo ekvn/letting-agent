@@ -44,6 +44,7 @@ struct RangeSlider: View {
     let range: ClosedRange<Double>
     let step: Double
     let unit: String
+    var showsHeader = true
 
     @State private var width: CGFloat = 1
 
@@ -52,10 +53,12 @@ struct RangeSlider: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title).font(Fonts.medium(15)).foregroundStyle(Theme.muted)
-                Spacer()
-                Text(label).font(Fonts.headline(18)).foregroundStyle(Theme.ink)
+            if showsHeader {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title).font(Fonts.medium(15)).foregroundStyle(Theme.muted)
+                    Spacer()
+                    Text(label).font(Fonts.headline(18)).foregroundStyle(Theme.ink)
+                }
             }
             GeometryReader { geo in
                 let w = geo.size.width - 28
@@ -65,8 +68,10 @@ struct RangeSlider: View {
                         .frame(width: max(0, x(hi, w) - x(lo, w)), height: 6)
                         .offset(x: 14 + x(lo, w))
                     thumb.offset(x: x(lo, w))
-                        .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-                            let v = value(at: g.location.x - 14, w)
+                        .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global).onChanged { g in
+                            // Measured on the screen, so scrolling the page never moves a thumb.
+                            guard abs(g.translation.width) >= abs(g.translation.height) else { return }
+                            let v = value(at: g.location.x - geo.frame(in: .global).minX - 14, w)
                             let capped = min(v, hi - step)
                             low = capped <= range.lowerBound ? nil : capped
                         })
@@ -78,8 +83,9 @@ struct RangeSlider: View {
                             low = v <= range.lowerBound ? nil : min(v, hi - step)
                         }
                     thumb.offset(x: x(hi, w))
-                        .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-                            let v = value(at: g.location.x - 14, w)
+                        .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global).onChanged { g in
+                            guard abs(g.translation.width) >= abs(g.translation.height) else { return }
+                            let v = value(at: g.location.x - geo.frame(in: .global).minX - 14, w)
                             let capped = max(v, lo + step)
                             high = capped >= range.upperBound ? nil : capped
                         })
@@ -98,10 +104,11 @@ struct RangeSlider: View {
     }
 
     private var thumb: some View {
-        Circle().fill(.white)
-            .frame(width: 28, height: 28)
-            .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
-            .overlay(Circle().strokeBorder(Theme.accent, lineWidth: 2))
+        Capsule().fill(.white)
+            .frame(width: 38, height: 24)
+            .shadow(color: .black.opacity(0.16), radius: 4, y: 2)
+            .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 0.5))
+            .frame(width: 28)
             .contentShape(Rectangle().size(width: 44, height: 44).offset(x: -8, y: -8))
     }
 
@@ -125,28 +132,15 @@ struct RangeSlider: View {
     }
 }
 
-/// Number of rooms as a row of choices: "Alle 1+ 2+ 3+ 4+ 5+".
+/// Number of rooms as Liquid Glass choices: "Alle 1+ 2+ 3+ 4+ 5+".
 struct RoomsPicker: View {
     @Binding var minRooms: Double?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Værelser").font(Fonts.medium(15)).foregroundStyle(Theme.muted)
-            HStack(spacing: 8) {
-                ForEach([nil, 1.0, 2, 3, 4, 5] as [Double?], id: \.self) { n in
-                    let selected = minRooms == n
-                    Button { minRooms = n } label: {
-                        Text(n.map { "\(Int($0))+" } ?? "Alle")
-                            .font(Fonts.headline(15))
-                            .foregroundStyle(selected ? .white : Theme.ink)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(selected ? Theme.night : Theme.well, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(n.map { "Mindst \(Int($0)) værelser" } ?? "Alle størrelser")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
+            GlassChoices(options: [0, 1, 2, 3, 4, 5], selection: Binding(get: { Int(minRooms ?? 0) }, set: { minRooms = $0 == 0 ? nil : Double($0) }),
+                         label: { $0 == 0 ? "Alle" : "\($0)+" })
         }
     }
 }
@@ -187,30 +181,35 @@ enum AppTab: Int, CaseIterable {
     }
 }
 
-/// A floating night-blue capsule with the AI orb in the middle (the reference's bottom bar, in blue).
+/// A floating Liquid Glass capsule. The selected tab is a green pill (the reference's selected menu item, in
+/// green); the AI orb sits in the middle.
 struct FloatingTabBar: View {
     @Binding var selection: AppTab
     var badge: [AppTab: Int] = [:]
+    @Namespace private var pill
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(AppTab.allCases, id: \.self) { tab in
                 if tab == .ai {
                     Button { selection = .ai } label: {
-                        Orb(size: 54, working: false)
-                            .overlay(Circle().strokeBorder(.white.opacity(selection == .ai ? 0.9 : 0), lineWidth: 2.5).padding(-4))
+                        Orb(size: 52, working: false)
                     }
                     .buttonStyle(.plain)
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel("Spørg AI")
                     .accessibilityAddTraits(selection == .ai ? .isSelected : [])
                 } else {
-                    Button { selection = tab } label: {
+                    Button { withAnimation(.snappy(duration: 0.3)) { selection = tab } } label: {
                         Image(systemName: selection == tab ? tab.selectedIcon : tab.icon)
                             .font(.system(size: 19, weight: .semibold))
-                            .foregroundStyle(selection == tab ? Theme.night : .white.opacity(0.75))
-                            .frame(width: 50, height: 50)
-                            .background(selection == tab ? Color(hex: 0xD6E3FF) : .clear, in: Circle())
+                            .foregroundStyle(selection == tab ? .white : Theme.ink.opacity(0.75))
+                            .frame(width: 52, height: 52)
+                            .background {
+                                if selection == tab {
+                                    Circle().fill(Theme.greenCard).matchedGeometryEffect(id: "pill", in: pill)
+                                }
+                            }
                             .overlay(alignment: .topTrailing) {
                                 if let n = badge[tab], n > 0 {
                                     Text("\(min(n, 99))")
@@ -230,9 +229,153 @@ struct FloatingTabBar: View {
             }
         }
         .padding(.horizontal, 8)
-        .frame(height: 70)
-        .background(Color(hex: 0x0E1A2B), in: Capsule())
-        .shadow(color: Color(hex: 0x0E1A2B).opacity(0.25), radius: 18, y: 8)
+        .frame(height: 68)
+        .glassEffect(.regular.interactive(), in: .capsule)
         .padding(.horizontal, 20)
+    }
+}
+
+// MARK: - Overview cards (the reference's "My balance" / "Savings account")
+
+/// A summary card: icon tile, title and subtitle, a large value with a small pill, and a footer link.
+/// `filled` gives the green card; the others are white with a soft grey footer.
+struct OverviewCard: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+    let value: String
+    var pill: String?
+    var footer: String?
+    var filled = false
+    var action: (() -> Void)?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 12) {
+                    Image(systemName: icon)
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(filled ? Theme.accent : Theme.ink)
+                        .frame(width: 44, height: 44)
+                        .background(filled ? Color.white : Theme.well, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(filled ? .clear : Theme.line))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(Fonts.headline(17)).foregroundStyle(filled ? .white : Theme.ink)
+                        Text(subtitle).font(Fonts.body(13)).foregroundStyle(filled ? Theme.mint : Theme.muted).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(value)
+                        .font(Fonts.number(34))
+                        .foregroundStyle(filled ? .white : Theme.ink)
+                        .contentTransition(.numericText())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    if let pill { Pill(text: pill, onGreen: filled) }
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(filled ? AnyShapeStyle(Theme.greenCard) : AnyShapeStyle(Theme.card))
+            if let footer {
+                Button { action?() } label: {
+                    HStack {
+                        Text(footer).font(Fonts.medium(15)).foregroundStyle(Theme.ink.opacity(0.8))
+                        Spacer()
+                        Image(systemName: "arrow.right").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink)
+                    }
+                    .padding(.horizontal, 18)
+                    .frame(height: 50)
+                    .background(filled ? Theme.card : Theme.well)
+                }
+                .buttonStyle(.plain)
+                .disabled(action == nil)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.line.opacity(filled ? 0 : 1)))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// "+3.2 % ↑": a small pill next to a number.
+struct Pill: View {
+    let text: String
+    var onGreen = false
+
+    var body: some View {
+        Text(text)
+            .font(Fonts.caption(12))
+            .foregroundStyle(onGreen ? Theme.accent : Theme.skyText)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(onGreen ? Color.white : Theme.sky, in: Capsule())
+    }
+}
+
+/// "• Aktiv": a coloured dot and a word, like the reference's status column.
+struct StatusText: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(text).font(Fonts.medium(13)).foregroundStyle(color)
+        }
+    }
+}
+
+/// Two or three choices with a green pill on the chosen one ("Monthly / Yearly").
+struct GreenSegmented<T: Hashable>: View {
+    let options: [(T, String)]
+    @Binding var selection: T
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.0) { value, label in
+                let on = selection == value
+                Button { withAnimation(.snappy(duration: 0.25)) { selection = value } } label: {
+                    HStack(spacing: 5) {
+                        if on { Circle().fill(.white).frame(width: 5, height: 5) }
+                        Text(label)
+                    }
+                    .font(Fonts.medium(14))
+                    .foregroundStyle(on ? .white : Theme.ink)
+                    .padding(.horizontal, 14).frame(height: 34)
+                    .background {
+                        if on { Capsule().fill(Theme.accent).matchedGeometryEffect(id: "seg", in: ns) }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Theme.well, in: Capsule())
+    }
+}
+
+/// The green tooltip on a chart (black in the reference; green here).
+struct ChartTooltip: View {
+    let title: String
+    let rows: [(String, String)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(Fonts.caption(11)).foregroundStyle(Theme.mint)
+            ForEach(rows, id: \.0) { k, v in
+                HStack(spacing: 14) {
+                    Text(k).font(Fonts.caption(12)).foregroundStyle(Theme.mint)
+                    Spacer(minLength: 0)
+                    Text(v).font(Fonts.headline(13)).foregroundStyle(.white)
+                }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .frame(minWidth: 140)
+        .background(Theme.greenCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .shadow(color: Theme.deep.opacity(0.25), radius: 8, y: 4)
     }
 }

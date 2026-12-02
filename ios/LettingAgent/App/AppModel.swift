@@ -10,7 +10,10 @@ import UserNotifications
 @MainActor @Observable
 final class AppModel {
     private(set) var snap: StoreSnapshot
-    private(set) var catalogue: Catalogue
+    /// The publisher's catalogue (bundled or fetched).
+    private(set) var baseCatalogue: Catalogue
+    /// The catalogue with the user's own sites: what the checks and screens use.
+    var catalogue: Catalogue { baseCatalogue.adding((snap.userSites ?? []).compactMap(\.source)) }
     private(set) var checking = false
     /// "2 nye" / "intet nyt" after a check, for the status line.
     private(set) var lastResult: String?
@@ -23,6 +26,8 @@ final class AppModel {
     var lastHidden: String?
     /// The selected tab, so any screen can send the user to another (e.g. "Spørg AI" from a listing).
     var tab: AppTab = .home
+    /// A page to add, from a link like lettingagent://add-site?url=… (e.g. shared from Safari).
+    var addSiteAddress: String?
     /// A question to put to Letting AI when its tab opens.
     var pendingQuestion: String?
     let assistant = Assistant()
@@ -53,10 +58,18 @@ final class AppModel {
     init() {
         let snap = store.load()
         let choice = CatalogueChoice.choose(bundled: Store.bundledCatalogue, lastWorking: store.lastWorkingCatalogue(), fetched: nil)
-        catalogue = choice.catalogue
-        self.snap = Engine.reevaluateAll(snap, catalogue: choice.catalogue)
+        baseCatalogue = choice.catalogue
+        self.snap = snap
+        fillZipsFromTownNames()
+        self.snap = Engine.reevaluateAll(self.snap, catalogue: catalogue)
         if demo { self.snap = DemoData.snapshot(catalogue: catalogue) }
         if ProcessInfo.processInfo.arguments.contains("-demo-onboarding") { self.snap.onboarded = false }
+        #if DEBUG
+        // Screenshots and tests: open "Tilføj egen side" with an address (-add-site https://…).
+        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-add-site"), ProcessInfo.processInfo.arguments.count > i + 1 {
+            addSiteAddress = ProcessInfo.processInfo.arguments[i + 1]
+        }
+        #endif
     }
 
     var search: Search { snap.search }
@@ -143,6 +156,68 @@ final class AppModel {
         snap = Engine.reevaluateAll(snap, catalogue: catalogue)
         persist()
         Task { await check(.setup) }
+    }
+
+    // MARK: The user's own sites
+
+    enum SitePreview {
+        case found(AutoReader.Detection, URL)
+        case problem(String)
+    }
+
+    /// Fetches a page the user pasted and finds its listings, for the preview before following it.
+    func previewSite(_ text: String) async -> SitePreview {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.lowercased().hasPrefix("http") { t = "https://" + t }
+        guard let url = URL(string: t), url.scheme == "https", url.host() != nil else {
+            return .problem("Adressen ser ikke ud til at være en hjemmeside. Den skal starte med https://")
+        }
+        let fetch = Self.makeFetch(version: version)
+        guard let page = try? await withTimeout(Budget.list, { try await fetch(url) }) else {
+            return .problem("Siden svarede ikke. Tjek adressen, og prøv igen.")
+        }
+        guard (200..<300).contains(page.status) else {
+            return .problem(page.status == 401 || page.status == 403
+                            ? "Siden afviser automatiske tjek, så appen kan ikke følge den."
+                            : "Siden svarede med fejl \(page.status). Tjek adressen.")
+        }
+        guard let found = try? AutoReader.detect(page.text, pageURL: url) else {
+            return .problem("Appen fandt ingen boligannoncer på siden. Det kan være, at siden henter boligerne, efter den er åbnet, eller at det ikke er en side med ledige boliger. Prøv adressen på udlejerens liste over ledige boliger.")
+        }
+        return .found(found, url)
+    }
+
+    /// Follows a site the user added. Its current listings are "already there" and give no notification.
+    func addSite(name: String, url: URL, linkKey: String, strict: Bool) {
+        let id = "u-" + String(UUID().uuidString.prefix(8)).lowercased()
+        var sites = snap.userSites ?? []
+        sites.append(UserSite(id: id, name: name, url: url.absoluteString, linkKey: linkKey, strict: strict, added: Date()))
+        snap.userSites = sites
+        snap.search.followed.append(id)
+        persist()
+        Task { await check(.pull) }
+    }
+
+    func removeSite(_ id: String) {
+        snap.userSites?.removeAll { $0.id == id }
+        snap.search.followed.removeAll { $0 == id }
+        snap.sources[id] = nil
+        persist()
+    }
+
+    /// Lists that show a town but no postcode (Taurus): the postcode from the town's name, so area
+    /// filters and the map work before the listing's own page is read. Returns whether anything changed.
+    @discardableResult
+    private func fillZipsFromTownNames() -> Bool {
+        var changed = false
+        for (key, var r) in snap.records where r.listing.zip == nil {
+            guard let city = r.listing.city?.lowercased(),
+                  let area = Areas.all.first(where: { $0.name.lowercased() == city }) else { continue }
+            r.listing.zip = String(area.low)
+            snap.records[key] = r
+            changed = true
+        }
+        return changed
     }
 
     // MARK: Pause and "found a home"
@@ -238,6 +313,7 @@ final class AppModel {
                                          fetch: fetch, commute: commute, clock: { Date() })
         // 1. Save every record and landlord state in one transaction.
         snap = outcome.snapshot
+        if fillZipsFromTownNames() { snap = Engine.reevaluateAll(snap, catalogue: catalogue) }
         persist()
 
         // 2. Send, 3. mark as posted once the phone has accepted it.
@@ -294,7 +370,7 @@ final class AppModel {
             store.saveCatalogue(save)
             AppLog.write("Nyt katalog, revision \(choice.catalogue.revision)")
         }
-        catalogue = choice.catalogue
+        baseCatalogue = choice.catalogue
     }
 
     /// AI scores for matching listings without one for the current wishes; stored once (D-13).

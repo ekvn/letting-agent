@@ -39,9 +39,13 @@ public struct DetailFacts: Codable, Hashable, Sendable {
     /// No aconto: heating and water are paid straight to the supplier, so the total is unknown.
     public var utilitiesDirect: Bool = false
     public var availableFrom: String?
+    public var zip: String?
+    public var m2: Double?
 
-    public init(description: String? = nil, rent: Double? = nil, utilities: Double? = nil, utilitiesDirect: Bool = false, availableFrom: String? = nil) {
-        self.description = description; self.rent = rent; self.utilities = utilities; self.utilitiesDirect = utilitiesDirect; self.availableFrom = availableFrom
+    public init(description: String? = nil, rent: Double? = nil, utilities: Double? = nil, utilitiesDirect: Bool = false, availableFrom: String? = nil,
+                zip: String? = nil, m2: Double? = nil) {
+        self.description = description; self.rent = rent; self.utilities = utilities; self.utilitiesDirect = utilitiesDirect
+        self.availableFrom = availableFrom; self.zip = zip; self.m2 = m2
     }
 }
 
@@ -54,6 +58,7 @@ public enum ListReader {
         switch source.list {
         case .html(_, let item, let fields, _, _): raws = try htmlItems(body, itemSelector: item, fields: fields)
         case .json(_, let remix, let itemsPath, _, let fields, _): raws = try jsonItems(body, remixDeferred: remix, itemsPath: itemsPath, fields: fields)
+        case .auto(let url, let key): return try AutoReader.listings(body, pageURL: url, linkKey: key, source: source)
         }
         var skipWhen: [ListField: NSRegularExpression] = [:]
         if case .html(_, _, _, let skip, _) = source.list { skipWhen = skip }
@@ -238,8 +243,8 @@ public enum DetailReader {
     public static func read(_ page: String, rule: DetailRule) throws -> DetailFacts {
         var facts = DetailFacts()
         switch rule {
-        case .textRegex(let container, let remove, let fields):
-            let text = try pageText(page, container: container, remove: remove)
+        case .textRegex(let container, let remove, let fields, let rawSource):
+            let text = rawSource ? page : try pageText(page, container: container, remove: remove)
             for (field, spec) in fields {
                 switch spec {
                 case .sum(let res, let zeroIf, let directIf):
@@ -249,6 +254,7 @@ public enum DetailReader {
                     else if let zeroIf, Text.matches(zeroIf, text) { value = 0 }
                     else if field == .utilities, let directIf, Text.matches(directIf, text) { facts.utilitiesDirect = true }
                     if field == .utilities { facts.utilities = value } else if field == .rent { facts.rent = value }
+                    else if field == .m2 { facts.m2 = value }
                 case .single(let re, let number, let date):
                     guard let raw = Text.firstMatch(re, in: text)?.trimmingCharacters(in: .whitespaces) else { continue }
                     switch field {
@@ -256,6 +262,8 @@ public enum DetailReader {
                     case .utilities: facts.utilities = Text.parseNumber(raw)
                     case .available_from: facts.availableFrom = date ? Text.normalizeDate(raw) : (number ? nil : Text.normalizeDate(raw))
                     case .description: facts.description = raw
+                    case .zip: facts.zip = raw.range(of: "^\\d{4}$", options: .regularExpression) != nil ? raw : nil
+                    case .m2: facts.m2 = Text.parseNumber(raw)
                     }
                 }
             }
@@ -269,6 +277,7 @@ public enum DetailReader {
                     guard let items = JSON.path(data, path) as? [Any] else { continue }
                     let total = items.compactMap { item in num(value.map { v in JSON.path(item, v) } ?? item) }.reduce(0, +)
                     if field == .utilities { facts.utilities = total } else if field == .rent { facts.rent = total }
+                    else if field == .m2 { facts.m2 = total }
                 case .paths(let paths):
                     let values = paths.compactMap { JSON.path(data, $0) }.filter { v in
                         if let s = v as? String { return !s.isEmpty }
@@ -282,6 +291,8 @@ public enum DetailReader {
                     case .available_from: facts.availableFrom = Text.normalizeDate((first as? String).map { String($0.prefix(10)) })
                     case .description:
                         facts.description = values.map { htmlToText(($0 as? String) ?? "\($0)") }.joined(separator: "\n\n")
+                    case .zip: facts.zip = (first as? String) ?? JSON.number(first).map { String(Int($0)) }
+                    case .m2: facts.m2 = num(first)
                     }
                 }
             }

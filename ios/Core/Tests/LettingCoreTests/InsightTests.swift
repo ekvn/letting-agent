@@ -62,3 +62,101 @@ import Testing
         #expect(s.zipCodes == ["2200"] && s.drawnAreas == nil)
     }
 }
+
+/// The landlords added in catalogue revision 2, against fixtures saved 2026-12-01 (ios/Core/Tests/Fixtures).
+@Suite struct NewLandlordTests {
+    static let own = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures")
+    func text(_ p: String) -> String { try! String(contentsOf: Self.own.appendingPathComponent(p), encoding: .utf8) }
+
+    @Test func balder() throws {
+        let ls = try ListReader.listings(text("balder/list.html"), source: Fixture.source("balder"))
+        #expect(ls.count == 46)
+        let l = try #require(ls.first { $0.id == "asger-jorns-alle-13-2-th-2300-koebenhavn-s-danmark" })
+        #expect(l.url == "https://www.balder.dk/lejeboliger/asger-jorns-alle-13-2-th-2300-koebenhavn-s-danmark")
+        #expect(l.zip == "2300")
+        #expect(l.city == "København S")
+        #expect(l.address == "Asger Jorns Allé 13, 2. th.")
+        #expect(l.m2 == 118)
+        #expect(l.rooms == 4)
+        #expect(l.rent == 18200)
+        #expect(ls.allSatisfy { $0.zip != nil && $0.rent != nil && $0.m2 != nil })
+        let f = try DetailReader.read(text("balder/listing.html"), rule: Fixture.source("balder").detail!)
+        #expect(f.utilities == 1150) // water 450 + heating 700 for this listing, not the similar ones on the page
+        #expect(f.availableFrom == "2026-11-01")
+    }
+
+    @Test func taurus() throws {
+        let ls = try ListReader.listings(text("taurus/list.html"), source: Fixture.source("taurus"))
+        #expect(ls.count == 59)
+        let l = try #require(ls.first { $0.id == "28953" })
+        #expect(l.url == "https://www.taurus.dk/boligudlejning/lejebolig/?id=28953")
+        #expect(l.rent == 17137)
+        #expect(l.rooms == 3)
+        #expect(l.address == "Axel Strøbyes Vej")
+        #expect(l.city == "Valby")
+        #expect(l.title == "Hyggelig altan i roligt område")
+        let f = try DetailReader.read(text("taurus/listing.html"), rule: Fixture.source("taurus").detail!)
+        #expect(f.zip == "2500")
+        #expect(f.m2 == 84)
+        #expect(f.rent == 17137)
+        #expect(f.utilities == 950)
+        #expect(f.availableFrom == "2027-02-01")
+        #expect((f.description ?? "").contains("I det dejlige stille område"))
+        #expect(!(f.description ?? "").contains("Staff Member"))
+    }
+
+    @Test func aListingPageFillsInPostcodeAndSize() throws {
+        // A list without postcodes is not rejected on area before the listing page is read.
+        var s = Search(); s.zipCodes = ["2500"]
+        let l = Listing(sourceId: "taurus", landlord: "Taurus", id: "1", url: "https://www.taurus.dk/x?id=1", city: "Valby", rent: 9000)
+        #expect(Filters.check(l, search: s, final: false).isEmpty)
+        var vejle = l; vejle.zip = "7100"
+        #expect(!Filters.check(vejle, search: s, final: false).isEmpty)
+    }
+}
+
+@Suite struct AutoReaderTests {
+    func page(_ p: String) -> String { Fixture.text(p) }
+
+    @Test func findsTheListingsOnPagesNobodyWroteRulesFor() throws {
+        let balder = try String(contentsOf: NewLandlordTests.own.appendingPathComponent("balder/list.html"), encoding: .utf8)
+        let b = try #require(try AutoReader.detect(balder, pageURL: URL(string: "https://www.balder.dk/lejeboliger")!))
+        #expect(b.linkKey == "/lejeboliger/")
+        #expect(b.listings.count == 46)
+        #expect(b.withRent >= 40 && b.withSize >= 40 && b.withZip >= 40)
+
+        let taurus = try String(contentsOf: NewLandlordTests.own.appendingPathComponent("taurus/list.html"), encoding: .utf8)
+        let t = try #require(try AutoReader.detect(taurus, pageURL: URL(string: "https://www.taurus.dk/boligudlejning/ledige-lejemal/")!))
+        #expect(t.linkKey == "/boligudlejning/lejebolig/?id=")
+        #expect(t.listings.count == 59)
+        #expect(t.withRent >= 50 && t.withRooms >= 50)
+        #expect(t.listings.first { $0.id == "28953" }?.rent == 17137)
+
+        let cap = try #require(try AutoReader.detect(page("capitalbolig/list.html"), pageURL: URL(string: "https://capitalbolig.dk/ledige-lejemaal/")!))
+        #expect(cap.listings.count >= 13)
+        #expect(cap.withSize >= 10)
+
+        let city = try #require(try AutoReader.detect(page("cityapartment/list.html"), pageURL: URL(string: "https://cityapartment.dk/apartment-rentals-copenhagen/")!))
+        #expect(city.listings.count == 7)
+        #expect(city.withRent >= 6)
+    }
+
+    @Test func aPageWithoutListingsGivesNothing() throws {
+        let html = "<html><body><a href='/kontakt'>Kontakt</a><a href='/om-os'>Om os</a><p>Ingen boliger</p></body></html>"
+        #expect(try AutoReader.detect(html, pageURL: URL(string: "https://example.dk/")!) == nil)
+    }
+
+    @Test func userSitesAreChecked() async throws {
+        let url = URL(string: "https://www.taurus.dk/boligudlejning/ledige-lejemal/")!
+        let site = Source.userSite(id: "u-taurus", name: "Min side", url: url, linkKey: "/boligudlejning/lejebolig/?id=", strict: false)
+        let cat = Fixture.catalogue.adding([site])
+        let body = try String(contentsOf: NewLandlordTests.own.appendingPathComponent("taurus/list.html"), encoding: .utf8)
+        var snap = StoreSnapshot()
+        snap.search.followed = ["u-taurus"]
+        let now = Date()
+        let out = await Engine.check(catalogue: cat, snapshot: snap, trigger: .open, start: now, timeZone: .current,
+                                     fetch: { _ in HTTPResult(status: 200, body: Data(body.utf8)) }, commute: nil, clock: { now })
+        #expect(out.snapshot.records.count == 59)
+        #expect(out.snapshot.sources["u-taurus"]?.outcome == .ok)
+    }
+}

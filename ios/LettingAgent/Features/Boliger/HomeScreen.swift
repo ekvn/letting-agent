@@ -38,7 +38,7 @@ struct HomeScreen: View {
             .tabBarSpace()
             .screenBackground()
             .toolbar(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .bottom) { undoBar.padding(.bottom, 84) }
+            .safeAreaInset(edge: .bottom) { undoBar }
             .sheet(isPresented: $showSettings) { SettingsScreen() }
             .sheet(isPresented: $showHidden) { HiddenListings() }
             .fullScreenCover(isPresented: $showMap) { MapScreen(records: shown) }
@@ -60,15 +60,21 @@ struct HomeScreen: View {
         }
     }
 
+    /// The page title and the green summary card (the reference's "Overview" and "My balance").
     private var hero: some View {
-        let n = model.visible.filter { Date().timeIntervalSince($0.firstSeenAt) < 86400 }.count
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(Format.greeting()).font(Fonts.medium(15)).foregroundStyle(Theme.muted)
-            Text(n == 0 ? "Vi holder øje for dig" : n == 1 ? "1 ny bolig passer til dig i dag" : "\(n) nye boliger passer til dig i dag")
-                .font(Fonts.display(32))
-                .foregroundStyle(Theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            CheckStatus()
+        let today = model.visible.filter { Date().timeIntervalSince($0.firstSeenAt) < 86400 }.count
+        let oldest = LettingCore.StatusLine.oldestCheck(model.snap, catalogue: model.catalogue)
+        let status = model.checking ? "Tjekker \(model.search.followed.count) udlejere…" :
+            "Tjekket \(LettingCore.StatusLine.ago(oldest, now: Date()))" + (model.lastResult.map { $0 == "tjekket for nylig" ? "" : ", \($0)" } ?? "")
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Format.greeting()).font(Fonts.display(30)).foregroundStyle(Theme.ink)
+                Text("Her er dine boliger i dag").font(Fonts.body(15)).foregroundStyle(Theme.muted)
+            }
+            OverviewCard(icon: "house.fill", title: "Nye boliger til dig", subtitle: status,
+                         value: "\(today)", pill: today == 0 ? "intet nyt i dag" : "i dag",
+                         footer: "Se boligerne på kortet", filled: true) { showMap = true }
+                .accessibilityAddTraits(.updatesFrequently)
         }
     }
 
@@ -132,7 +138,7 @@ struct HomeScreen: View {
             }
             .foregroundStyle(.white)
             .padding(14)
-            .background(Theme.night, in: Capsule())
+            .glassEffect(.regular.tint(Theme.accent), in: .capsule)
             .padding(.horizontal, 20)
         }
     }

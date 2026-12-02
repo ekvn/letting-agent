@@ -151,12 +151,12 @@ struct AreaMapPicker: View {
                     }
                 }
                 .padding(3)
-                .background(.regularMaterial, in: Capsule())
+                .glassEffect(.regular, in: .capsule)
                 Spacer()
             }
             HStack(spacing: 8) {
                 Text(hint).font(Fonts.caption(13)).foregroundStyle(Theme.ink)
-                    .padding(.horizontal, 12).padding(.vertical, 7).background(.regularMaterial, in: Capsule())
+                    .padding(.horizontal, 12).padding(.vertical, 7).glassEffect(.regular, in: .capsule)
                 if let last = history.last {
                     Button {
                         withAnimation(.snappy) { search = last; history.removeLast() }
@@ -244,7 +244,7 @@ struct AreaMapPicker: View {
             Button("Færdig") { dismiss() }.buttonStyle(PillButtonStyle())
         }
         .padding(18)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .glassEffect(.regular, in: .rect(cornerRadius: 28))
         .padding(.horizontal, 12)
     }
 

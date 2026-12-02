@@ -12,10 +12,15 @@ struct LettingAgentApp: App {
             RootView()
                 .environment(model)
                 .tint(Theme.accent)
-                .fontDesign(.rounded)
                 .task {
                     Notifier.shared.onOpenListing = { key in model.openListing = key }
                     Notifier.shared.start()
+                }
+                .onOpenURL { url in
+                    // lettingagent://add-site?url=https://udlejer.dk/ledige-boliger
+                    guard url.host() == "add-site" else { return }
+                    let page = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "url" }?.value
+                    model.addSiteAddress = page ?? ""
                 }
         }
         .onChange(of: phase) { _, new in
@@ -46,36 +51,30 @@ struct RootView: View {
     }
 }
 
-/// Five places: Boliger, Indsigt, the AI orb, Ansøgninger and Søgning, in a floating bar.
+/// Apple's own Liquid Glass tab bar (iOS 26 TabView): four tabs, and "Spørg AI" as the search-role tab,
+/// which the system draws as its own round glass button. The bar shrinks while scrolling down, and a small
+/// accessory above it shows when the landlords were last checked.
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         @Bindable var model = model
-        ZStack(alignment: .bottom) {
-            Group {
-                switch model.tab {
-                case .home: HomeScreen()
-                case .insights: InsightsScreen()
-                case .ai: AssistantScreen()
-                case .applications: ApplicationsScreen()
-                case .search: SearchScreen()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .transition(.opacity)
-
-            if model.tab != .ai {
-                FloatingTabBar(selection: $model.tab, badge: [.applications: upcomingViewings])
-                    .padding(.bottom, 2)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+        TabView(selection: $model.tab) {
+            Tab("Boliger", systemImage: "house", value: AppTab.home) { HomeScreen() }
+            Tab("Indsigt", systemImage: "chart.bar", value: AppTab.insights) { InsightsScreen() }
+            Tab("Ansøgninger", systemImage: "tray.full", value: AppTab.applications) { ApplicationsScreen() }
+                .badge(upcomingViewings)
+            Tab("Søgning", systemImage: "slider.horizontal.3", value: AppTab.search) { SearchScreen() }
+            Tab("Spørg AI", systemImage: "sparkles", value: AppTab.ai, role: .search) { AssistantScreen() }
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: model.tab)
-        .screenBackground()
+        .tint(Theme.accent)
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory { CheckAccessory() }
         .sheet(item: Binding(get: { model.openListing.map(SheetKey.init) }, set: { model.openListing = $0?.id })) { key in
             ListingDetail(key: key.id)
+        }
+        .sheet(item: Binding(get: { model.addSiteAddress.map(SheetKey.init) }, set: { model.addSiteAddress = $0?.id })) { key in
+            AddSiteScreen(address: key.id)
         }
     }
 
@@ -84,11 +83,37 @@ struct MainTabs: View {
     }
 }
 
+/// The accessory above the tab bar: when the landlords were last checked, and "check now".
+struct CheckAccessory: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+
+    var body: some View {
+        let oldest = LettingCore.StatusLine.oldestCheck(model.snap, catalogue: model.catalogue)
+        HStack(spacing: 10) {
+            Orb(size: 24, working: model.checking)
+            if placement != .inline {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(model.checking ? "Tjekker udlejerne…" : "Tjekket \(LettingCore.StatusLine.ago(oldest, now: Date()))")
+                        .font(Fonts.medium(14))
+                    if let r = model.lastResult, !model.checking { Text(r).font(Fonts.caption(12)).foregroundStyle(.secondary) }
+                }
+            } else {
+                Text(model.checking ? "Tjekker…" : LettingCore.StatusLine.ago(oldest, now: Date())).font(Fonts.medium(13))
+            }
+            Spacer(minLength: 0)
+            Button { Task { await model.check(.pull) } } label: { Image(systemName: "arrow.clockwise") }
+                .disabled(model.checking)
+                .accessibilityLabel("Tjek nu")
+        }
+        .padding(.horizontal, 16)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct SheetKey: Identifiable { let id: String }
 
 extension View {
-    /// Room for the floating tab bar under scrolling content.
-    func tabBarSpace() -> some View {
-        safeAreaInset(edge: .bottom) { Color.clear.frame(height: 84) }
-    }
+    /// The native tab bar keeps its own room in the safe area; kept so screens need no change.
+    func tabBarSpace() -> some View { self }
 }

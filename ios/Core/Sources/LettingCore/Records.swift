@@ -132,6 +132,8 @@ public struct StoreSnapshot: Codable, Sendable {
     public var foundHome = false
     public var quietSummaryAt: Date?
     public var lastCheck: CheckSummary?
+    /// Sites the user added themself (optional so stores saved before this field still load).
+    public var userSites: [UserSite]?
 
     public init() {}
 }
@@ -145,3 +147,22 @@ public struct CheckSummary: Codable, Hashable, Sendable {
 }
 
 public enum CheckTrigger: String, Codable, Sendable { case open, pull, background, setup }
+
+/// A landlord page the user added ("følg en hvilken som helst side").
+public struct UserSite: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var url: String
+    public var linkKey: String
+    /// Only notify about listings whose facts could be checked against the requirements.
+    public var strict: Bool
+    public var added: Date
+
+    public init(id: String, name: String, url: String, linkKey: String, strict: Bool, added: Date) {
+        self.id = id; self.name = name; self.url = url; self.linkKey = linkKey; self.strict = strict; self.added = added
+    }
+
+    public var source: Source? {
+        URL(string: url).map { Source.userSite(id: id, name: name, url: $0, linkKey: linkKey, strict: strict) }
+    }
+}

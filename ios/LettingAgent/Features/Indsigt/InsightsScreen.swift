@@ -21,6 +21,7 @@ struct InsightsScreen: View {
                     Text(s.zipCodes.isEmpty ? "Ud fra \(records.count) boliger, appen har set hos dine udlejere." : "Ud fra \(records.count) boliger i dine områder, som appen har set.").font(Fonts.body(15)).foregroundStyle(Theme.muted)
                 }
                 findings(records)
+                overview(records)
                 newPerDay(records)
                 pricePerArea(records)
                 rentLevels(records)
@@ -46,7 +47,7 @@ struct InsightsScreen: View {
                 Spacer()
                 Button { model.askAI("Hvad er billigst pr. m²?") } label: {
                     Text("Spørg").font(Fonts.headline(13)).foregroundStyle(Theme.night)
-                        .padding(.horizontal, 12).padding(.vertical, 6).background(Color(hex: 0xD6E3FF), in: Capsule())
+                        .padding(.horizontal, 12).padding(.vertical, 6).background(Color(hex: 0xE6F6EC), in: Capsule())
                 }
             }
             if lines.isEmpty {
@@ -55,14 +56,34 @@ struct InsightsScreen: View {
             }
             ForEach(lines, id: \.self) { line in
                 HStack(alignment: .top, spacing: 10) {
-                    Circle().fill(Color(hex: 0x8FB4FF)).frame(width: 6, height: 6).padding(.top, 8)
+                    Circle().fill(Theme.mint).frame(width: 6, height: 6).padding(.top, 8)
                     Text(line).font(Fonts.body(15)).foregroundStyle(.white.opacity(0.92))
                 }
             }
         }
         .padding(18)
-        .background(LinearGradient(colors: [Color(hex: 0x0E1A2B), Color(hex: 0x15284A)], startPoint: .topLeading, endPoint: .bottomTrailing),
+        .background(Theme.greenCard,
                     in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    /// Two white summary cards, like the reference's savings and investment cards.
+    private func overview(_ records: [ListingRecord]) -> some View {
+        let ppm = records.compactMap { r -> Double? in
+            guard let m2 = r.listing.m2, m2 > 0, let rent = r.rent else { return nil }
+            let v = rent / m2
+            return (50...600).contains(v) ? v : nil
+        }
+        let median = ppm.isEmpty ? nil : Int(PriceCheck.median(ppm).rounded())
+        let open = model.board.filter { $0.boardStatus != .rejected }.count
+        let viewings = model.board.filter { $0.boardStatus == .viewing || $0.boardStatus == .offer }.count
+        return VStack(spacing: 14) {
+            OverviewCard(icon: "square.dashed", title: "Pris pr. m²", subtitle: "Median i dine områder",
+                         value: median.map { "\($0) kr." } ?? "–", pill: ppm.isEmpty ? nil : "\(ppm.count) boliger",
+                         footer: "Spørg AI om det billigste") { model.askAI("Hvad er billigst pr. m²?") }
+            OverviewCard(icon: "tray.full", title: "Ansøgninger", subtitle: "Søgt, fremvisning og tilbud",
+                         value: "\(open)", pill: viewings > 0 ? "\(viewings) fremvisninger" : nil,
+                         footer: "Se ansøgninger") { model.tab = .applications }
+        }
     }
 
     private func chartCard<C: View>(_ title: String, _ subtitle: String, @ViewBuilder _ chart: () -> C) -> some View {
@@ -77,29 +98,7 @@ struct InsightsScreen: View {
     }
 
     private func newPerDay(_ records: [ListingRecord]) -> some View {
-        let days = Insights.newPerDay(records, now: Date())
-        let total = days.map(\.all).reduce(0, +)
-        return chartCard("Nye boliger", total == 0 ? "Ingen nye boliger de sidste 14 dage endnu" : "\(total) de sidste 14 dage") {
-            if total == 0 {
-                Text("Boliger, der lå der, da du startede, tæller ikke som nye. Grafen fyldes op, efterhånden som appen finder nye.")
-                    .font(Fonts.body(14)).foregroundStyle(Theme.muted)
-            } else {
-            Chart {
-                ForEach(days, id: \.date) { d in
-                    BarMark(x: .value("Dag", d.date, unit: .day), y: .value("Antal", d.matching))
-                        .foregroundStyle(by: .value("Type", "Passer til dig"))
-                        .cornerRadius(3)
-                    BarMark(x: .value("Dag", d.date, unit: .day), y: .value("Antal", d.all - d.matching))
-                        .foregroundStyle(by: .value("Type", "Andre"))
-                        .cornerRadius(3)
-                }
-            }
-            .chartForegroundStyleScale(["Passer til dig": Theme.accent, "Andre": Theme.sky])
-            .chartXAxis { AxisMarks(values: .stride(by: .day, count: 3)) { _ in AxisValueLabel(format: .dateTime.day().month(.abbreviated)) } }
-            .chartLegend(position: .bottom, alignment: .leading)
-            .frame(height: 170)
-            }
-        }
+        NewListingsChart(records: records)
     }
 
     private func pricePerArea(_ records: [ListingRecord]) -> some View {
@@ -131,11 +130,17 @@ struct InsightsScreen: View {
             if buckets.isEmpty {
                 Text("Ingen boliger med husleje endnu.").font(Fonts.body(14)).foregroundStyle(Theme.muted)
             } else {
+                // Each bar spans exactly its 2.000 kr. interval, with a small gap, so bars never overlap
+                // however many intervals there are.
+                let step = 2000.0, gap = step * 0.12
+                let lo = Double(buckets.first!.from), hi = Double(buckets.last!.from) + step
                 Chart {
                     ForEach(buckets, id: \.from) { b in
-                        BarMark(x: .value("Husleje", b.from + 1000), y: .value("Antal", b.count), width: .fixed(16))
-                            .foregroundStyle(budget.map { Double(b.from) < $0 } ?? true ? Theme.accent : Theme.sky)
-                            .cornerRadius(4)
+                        let start = Double(b.from)
+                        RectangleMark(xStart: .value("Fra", start + gap), xEnd: .value("Til", start + step - gap),
+                                      yStart: .value("Bund", 0), yEnd: .value("Antal", b.count))
+                            .foregroundStyle(budget.map { start + step <= $0 } ?? true ? Theme.accent : Theme.accent.opacity(0.18))
+                            .cornerRadius(3)
                     }
                     if let budget {
                         RuleMark(x: .value("Budget", budget))
@@ -143,10 +148,15 @@ struct InsightsScreen: View {
                             .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                     }
                 }
-                .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { v in
-                    AxisValueLabel { if let n = v.as(Int.self) { Text("\(n / 1000)k") } }
+                .chartXScale(domain: lo...hi)
+                .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) { v in
+                    AxisValueLabel { if let n = v.as(Double.self) { Text("\(Int(n / 1000))k").foregroundStyle(Theme.muted) } }
                 } }
-                .frame(height: 160)
+                .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { _ in
+                    AxisGridLine().foregroundStyle(Theme.line)
+                    AxisValueLabel().foregroundStyle(Theme.muted)
+                } }
+                .frame(height: 170)
             }
         }
     }
@@ -208,5 +218,70 @@ struct BarRow: View {
             .frame(height: 10)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Bar fills from the reference: pale green fading down, and a deep green bar for the highlighted one.
+enum Charts {
+    static let soft = LinearGradient(colors: [Theme.accent.opacity(0.22), Theme.accent.opacity(0.04)], startPoint: .top, endPoint: .bottom)
+    static let strong = LinearGradient(colors: [Theme.accent, Theme.accent.opacity(0.45)], startPoint: .top, endPoint: .bottom)
+}
+
+/// New listings per day, like the reference's cash-flow chart: pale bars, the chosen day in deep green with a
+/// green tooltip. Tap or drag across the chart to choose a day.
+struct NewListingsChart: View {
+    let records: [ListingRecord]
+    @State private var span = 14
+    @State private var selected: Date?
+
+    var body: some View {
+        let days = Insights.newPerDay(records, days: span, now: Date())
+        let total = days.map(\.all).reduce(0, +)
+        let shown = selectedDay(days) ?? days.last(where: { $0.all > 0 })
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Nye boliger").font(Fonts.medium(15)).foregroundStyle(Theme.muted)
+                    Text("\(total)").font(Fonts.number(34)).foregroundStyle(Theme.ink).contentTransition(.numericText())
+                }
+                Spacer()
+                GreenSegmented(options: [(14, "14 dage"), (30, "30 dage")], selection: $span)
+            }
+            if total == 0 {
+                Text("Boliger, der lå der, da du startede, tæller ikke som nye. Grafen fyldes op, efterhånden som appen finder nye.")
+                    .font(Fonts.body(14)).foregroundStyle(Theme.muted)
+            } else {
+                Chart(days, id: \.date) { d in
+                    let on = shown?.date == d.date
+                    BarMark(x: .value("Dag", d.date, unit: .day), y: .value("Nye", d.all), width: .ratio(0.72))
+                        .foregroundStyle(on ? Charts.strong : Charts.soft)
+                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 6, topTrailingRadius: 6))
+                        .annotation(position: .top, alignment: .center, spacing: 6,
+                                    overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                            if on {
+                                ChartTooltip(title: d.date.formatted(.dateTime.day().month(.wide)),
+                                             rows: [("Nye", "\(d.all)"), ("Passer til dig", "\(d.matching)")])
+                            }
+                        }
+                }
+                .chartXSelection(value: $selected)
+                .chartYScale(domain: 0...(Double(days.map(\.all).max() ?? 1) * 1.9))
+                .chartXAxis { AxisMarks(values: .stride(by: .day, count: span == 14 ? 3 : 7)) { _ in
+                    AxisValueLabel(format: .dateTime.day().month(.abbreviated)).foregroundStyle(Theme.muted)
+                } }
+                .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { _ in
+                    AxisGridLine().foregroundStyle(Theme.line)
+                    AxisValueLabel().foregroundStyle(Theme.muted)
+                } }
+                .frame(height: 220)
+                .accessibilityLabel("Nye boliger pr. dag de sidste \(span) dage, i alt \(total)")
+            }
+        }
+        .card()
+    }
+
+    private func selectedDay(_ days: [Insights.Day]) -> Insights.Day? {
+        guard let selected else { return nil }
+        return days.first { Calendar.current.isDate($0.date, inSameDayAs: selected) }
     }
 }

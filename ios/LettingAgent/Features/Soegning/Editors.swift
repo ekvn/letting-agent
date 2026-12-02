@@ -164,30 +164,14 @@ struct CommuteEditor: View {
                     Spacer()
                     Button("Skift") { commute = nil; modeProblem = nil }.buttonStyle(SoftButtonStyle())
                 }
-                HStack(spacing: 8) {
-                    ForEach(TransportMode.allCases, id: \.self) { m in
-                        let on = c.mode == m
-                        Button {
-                            commute?.mode = m
-                            Task { await check(m) }
-                        } label: {
-                            VStack(spacing: 4) {
-                                Image(systemName: m.icon).font(.system(size: 18, weight: .semibold))
-                                Text(m.title).font(Fonts.caption(11))
-                            }
-                            .foregroundStyle(on ? .white : Theme.ink)
-                            .frame(maxWidth: .infinity, minHeight: 58)
-                            .background(on ? Theme.night : Theme.well, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(m.title)
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                }
+                GlassChoices(options: TransportMode.allCases, selection: Binding(get: { c.mode }, set: { m in
+                    commute?.mode = m
+                    Task { await check(m) }
+                }), label: { $0.title }, icon: { $0.icon })
                 if checkingMode { HStack { ProgressView(); Text("Tjekker rejsetider…").font(Fonts.caption(13)) } }
                 if let modeProblem { Text(modeProblem).font(Fonts.caption(13)).foregroundStyle(Theme.warn) }
-                LimitSlider(title: "Højst rejsetid", value: Binding(get: { c.maxMinutes.map(Double.init) }, set: { commute?.maxMinutes = $0.map { Int($0) } }),
-                            range: 5...90, step: 5, format: { "\(Int($0)) min" })
+                TickSlider(title: "Højst rejsetid", value: Binding(get: { c.maxMinutes.map(Double.init) }, set: { commute?.maxMinutes = $0.map { Int($0) } }),
+                           range: 5...90, step: 5, tickEvery: 15, format: { "\(Int($0)) min" }, tickLabel: { "\(Int($0))" })
             } else {
                 HStack(spacing: 8) {
                     Image(systemName: "mappin.and.ellipse").foregroundStyle(Theme.muted)

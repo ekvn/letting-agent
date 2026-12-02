@@ -7,7 +7,8 @@ Alle punkter skal være afkrydset, før appen sendes til Apple. **Fet** = kræve
 - [ ] **Meld dig ind i Apple Developer Program** (99 USD om året; den eneste faste udgift). Udfyld `ios/Signing.xcconfig` ud fra `Signing.xcconfig.example`.
 - [ ] **Opret appen i App Store Connect** med bundle id `io.github.ekvn.lettingagent` (eller dit eget; ret det i `Signing.xcconfig`).
 - [ ] **Afgør erhvervsstatus i EU (Digital Services Act)** i App Store Connect (spec OI-5). En gratis hobbyapp uden indtægt er efter Apples egen beskrivelse sandsynligvis ikke erhvervsdrivende; som erhvervsdrivende vises adresse og telefon på appens side.
-- [ ] **Læs hver katalogudlejers vilkår for brug af hjemmesiden** (Apples regel 5.2.2) og notér resultatet for Capital Bolig, CEJ, City Apartment, Heimstaden og Kereby. Fjern en udlejer fra kataloget, hvis vilkårene forbyder automatisk hentning.
+- [ ] **Læs hver katalogudlejers vilkår for brug af hjemmesiden** (Apples regel 5.2.2) og notér resultatet for Balder, Capital Bolig, CEJ, City Apartment, Heimstaden, Kereby og Taurus. Fjern en udlejer fra kataloget, hvis vilkårene forbyder automatisk hentning. (Balder og Taurus tilladt i robots.txt 2026-12-01; vilkårene er ikke læst.)
+- [ ] **"Tilføj egen side" (følg en hvilken som helst side) er bygget efter operatørens valg 2026-12-01, før advokatvurderingen i spec OI-3.** Få vurderingen, før appen sendes til Apple, eller skjul funktionen i den indsendte version.
 - [ ] **Få en advokat til at se på** databaseretten for udlejernes lister og på privatlivspolitikken (spec OI-3, OI-4).
 
 ## Privatliv

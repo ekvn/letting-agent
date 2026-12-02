@@ -80,6 +80,10 @@ public struct Source: Sendable, Identifiable {
     public let minIntervalMinutes: Int?
     public let list: ListRule
     public let detail: DetailRule?
+    /// Listings without a page of their own are only notified when their facts could be checked.
+    public var strict = false
+    /// Added by the user on this phone, not from the catalogue.
+    public var userAdded = false
 
     /// The host requests go to; listing pages must stay on the same site (R5).
     public var host: String { list.url.host() ?? "" }
@@ -137,21 +141,29 @@ public struct HTMLRule: Sendable {
 public enum ListRule: Sendable {
     case html(url: URL, itemSelector: String, fields: [ListField: HTMLRule], skipWhen: [ListField: NSRegularExpression], openWhen: [ListField: String?])
     case json(url: URL, remixDeferred: Bool, itemsPath: String?, urlTemplate: String?, fields: [ListField: String], openWhen: [ListField: String?])
+    /// Any page with links to listings: the links that share `linkKey` are the listings, and the facts are
+    /// guessed from the text around each link (AutoReader). Used for sites the user adds themself.
+    case auto(url: URL, linkKey: String)
 
     public var url: URL {
         switch self {
-        case .html(let url, _, _, _, _), .json(let url, _, _, _, _, _): url
+        case .html(let url, _, _, _, _), .json(let url, _, _, _, _, _), .auto(let url, _): url
         }
     }
 
     public var openWhen: [ListField: String?] {
         switch self {
         case .html(_, _, _, _, let o), .json(_, _, _, _, _, let o): o
+        case .auto: [:]
         }
     }
 
     static func parse(_ l: [String: Any], fail: (String) -> CatalogueError) throws -> ListRule {
         guard let url = (l["url"] as? String).flatMap(URL.init(string:)), url.scheme == "https" else { throw fail("list.url skal være https") }
+        if l["type"] as? String == "auto" {
+            guard let key = l["link_key"] as? String, key.hasPrefix("/"), key.count <= Catalogue.Limits.maxSelector else { throw fail("link_key mangler") }
+            return .auto(url: url, linkKey: key)
+        }
         guard let rawFields = l["fields"] as? [String: Any], !rawFields.isEmpty, rawFields.count <= Catalogue.Limits.maxFields else {
             throw fail("list.fields mangler")
         }
@@ -209,6 +221,8 @@ public enum ListRule: Sendable {
 
 public enum DetailField: String, CaseIterable, Sendable {
     case description, rent, utilities, available_from
+    /// For landlords whose list does not show them (added in catalogue revision 2; older apps ignore them).
+    case zip, m2
 }
 
 public enum TextRule: @unchecked Sendable {
@@ -222,7 +236,8 @@ public enum EmbeddedRule: Sendable {
 }
 
 public enum DetailRule: Sendable {
-    case textRegex(container: String?, remove: [String], fields: [DetailField: TextRule])
+    /// `rawSource`: the patterns run on the page's HTML source (e.g. data in a script) instead of its visible text.
+    case textRegex(container: String?, remove: [String], fields: [DetailField: TextRule], rawSource: Bool = false)
     case embeddedJSON(marker: String, root: [String], fields: [DetailField: EmbeddedRule])
 
     static func parse(_ d: [String: Any], fail: (String) -> CatalogueError) throws -> DetailRule {
@@ -248,7 +263,7 @@ public enum DetailRule: Sendable {
                     throw fail("detail.\(k) mangler regex")
                 }
             }
-            return .textRegex(container: container, remove: remove, fields: fields)
+            return .textRegex(container: container, remove: remove, fields: fields, rawSource: d["source"] as? String == "html")
         case "embedded_json":
             guard let marker = d["marker"] as? String, !marker.isEmpty else { throw fail("detail.marker mangler") }
             var fields: [DetailField: EmbeddedRule] = [:]

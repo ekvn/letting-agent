@@ -72,7 +72,9 @@ public enum NotificationText {
         if let since = r.mayHaveAppearedSince, r.firstSeenAt.timeIntervalSince(since) > 3600 {
             found += " – kan have ligget der siden kl. \(time(since, timeZone))"
         }
-        return (title, factsLine(r, score: score) + "\n" + found)
+        // A listing from the user's own page whose facts could not be read (spec D2).
+        let unchecked = r.listing.rent == nil && r.listing.m2 == nil && r.facts == nil ? "\nIkke tjekket mod dine krav" : ""
+        return (title, factsLine(r, score: score) + "\n" + found + unchecked)
     }
 
     /// The summary after quiet hours (plan "Stille timer", D-12).

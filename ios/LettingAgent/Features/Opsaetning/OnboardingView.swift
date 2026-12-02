@@ -89,14 +89,13 @@ struct OnboardingView: View {
                 quick("Odense") { Areas.municipalities.first { $0.name == "Odense" }?.postcodes.map(\.range) ?? [] }
             }
             VStack(alignment: .leading, spacing: 16) {
-                LimitSlider(title: "Husleje i alt inkl. aconto", value: $draft.maxTotalRent, range: 4000...40000, step: 500,
-                            format: { NotificationText.kr($0) })
+                BudgetControl(maxRent: $draft.maxTotalRent, rents: [])
             }
             .card(24, padding: 18)
         case 2:
             heading("Hvad skal boligen have?", "Krav sorterer fra. Ønsker giver boligerne en match-score.")
             VStack(alignment: .leading, spacing: 18) {
-                RangeSlider(title: "Areal", low: $draft.minM2, high: $draft.maxM2, range: 20...200, step: 5, unit: "m²")
+                SizeControl(minM2: $draft.minM2, maxM2: $draft.maxM2, sizes: [])
                 RoomsPicker(minRooms: $draft.minRooms)
             }
             .card(24, padding: 18)

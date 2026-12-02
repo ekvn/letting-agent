@@ -22,11 +22,10 @@ struct SearchScreen: View {
                     }
                     areaCard
                     card("Budget", icon: "creditcard") {
-                        LimitSlider(title: "Husleje i alt inkl. aconto", value: $draft.maxTotalRent, range: 4000...40000, step: 500,
-                                    format: { NotificationText.kr($0) })
+                        BudgetControl(maxRent: $draft.maxTotalRent, rents: market.compactMap { $0.totalRent ?? $0.rent })
                     }
                     card("Størrelse", icon: "square.dashed") {
-                        RangeSlider(title: "Areal", low: $draft.minM2, high: $draft.maxM2, range: 20...200, step: 5, unit: "m²")
+                        SizeControl(minM2: $draft.minM2, maxM2: $draft.maxM2, sizes: market.compactMap(\.listing.m2))
                         RoomsPicker(minRooms: $draft.minRooms)
                     }
                     card("Ønsker", icon: "sparkles", footer: aiFooter) {
@@ -37,9 +36,10 @@ struct SearchScreen: View {
                         CommuteEditor(commute: $draft.commute)
                     }
                     card("Beskeder", icon: "bell", footer: "Boliger fundet i de stille timer samles i én besked, når de slutter.") {
-                        LimitSlider(title: "Mindste match", value: Binding(get: { draft.notify.minScore == 0 ? nil : Double(draft.notify.minScore) },
-                                                                          set: { draft.notify.minScore = Int($0 ?? 0) }),
-                                    range: 0...90, step: 10, noLimit: "Alle der passer", noLimitAtTop: false, format: { "\(Int($0)) % eller mere" })
+                        TickSlider(title: "Mindste match", value: Binding(get: { draft.notify.minScore == 0 ? nil : Double(draft.notify.minScore) },
+                                                                         set: { draft.notify.minScore = Int($0 ?? 0) }),
+                                   range: 0...90, step: 10, tickEvery: 30, noLimit: "Alle der passer", noLimitAtTop: false,
+                                   format: { "\(Int($0)) % eller mere" }, tickLabel: { "\(Int($0)) %" })
                         Toggle(isOn: $draft.notify.quietEnabled) { Text("Stille timer").font(Fonts.medium(15)) }.tint(Theme.accent)
                         if draft.notify.quietEnabled {
                             HStack {
@@ -54,7 +54,7 @@ struct SearchScreen: View {
                                 .frame(width: 40, height: 40).background(Theme.sky, in: Circle())
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Udlejere").font(Fonts.headline(17)).foregroundStyle(Theme.ink)
-                                Text("\(model.search.followed.count) af \(model.catalogue.sources.count) fulgt").font(Fonts.body(14)).foregroundStyle(Theme.muted)
+                                Text("\(model.search.followed.count) fulgt – tilføj din egen side").font(Fonts.body(14)).foregroundStyle(Theme.muted)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
@@ -66,7 +66,10 @@ struct SearchScreen: View {
                 .padding(20)
             }
             .scrollIndicators(.hidden)
-            .tabBarSpace()
+            .safeAreaInset(edge: .bottom) {
+                MatchCountBar(count: matching, total: model.snap.records.values.filter(\.present).count)
+                    .padding(.bottom, 8)
+            }
             .screenBackground()
             .toolbar(.hidden, for: .navigationBar)
             .fullScreenCover(isPresented: $showMap) { AreaMapPicker(search: $draft) }
@@ -81,6 +84,21 @@ struct SearchScreen: View {
             let d = draft
             model.setSearch { $0 = d }
         }
+    }
+
+    /// Listings on the landlords' pages now, in the chosen areas: what the histograms show.
+    private var market: [ListingRecord] {
+        let d = draft
+        return model.snap.records.values.filter { r in
+            r.present && ((d.zipCodes.isEmpty && d.areas.isEmpty) || Filters.zipMatches(r.listing.zip, d.zipCodes)
+                || Filters.areaMatches(city: r.listing.city, address: r.listing.address, d.areas))
+        }
+    }
+
+    /// How many of them pass the requirements as they are being set (missing values do not count against).
+    private var matching: Int {
+        let d = draft
+        return market.filter { Filters.check($0.listing, facts: $0.facts, search: d, final: false).isEmpty }.count
     }
 
     private var aiFooter: String {
@@ -99,7 +117,7 @@ struct SearchScreen: View {
         s += areas == 0 ? " i hele Danmark" : " i \(areas) postnumre"
         if let b = draft.maxTotalRent { s += " til højst \(NotificationText.kr(b))" }
         if !draft.wishes.isEmpty { s += ", gerne med " + draft.wishes.filter { $0.weight != .avoid }.prefix(3).map(\.text).joined(separator: ", ") }
-        return s + "."
+        return s.hasSuffix(".") ? s : s + "."
     }
 
     private var areaCard: some View {
@@ -164,16 +182,39 @@ struct TimeField: View {
     }
 }
 
-/// The catalogue's landlords: follow or not, and each one's state (spec Edge Cases).
+/// The landlords: the catalogue's, the user's own pages, and "Tilføj egen side" (spec Edge Cases, D2).
 struct SourcesScreen: View {
     @Environment(AppModel.self) private var model
+    @State private var adding = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Appen følger kun udlejere fra sit eget katalog. Du søger selv hos udlejeren.")
+                Button { adding = true } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "plus").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 40, height: 40).background(Theme.greenCard, in: Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Tilføj egen side").font(Fonts.headline(17)).foregroundStyle(Theme.ink)
+                            Text("Følg en udlejer, der ikke er i kataloget").font(Fonts.body(13)).foregroundStyle(Theme.muted)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
+                    }
+                    .card()
+                }
+                .buttonStyle(.plain)
+
+                let own = model.snap.userSites ?? []
+                if !own.isEmpty {
+                    Text("Dine egne sider").font(Fonts.title(20)).padding(.top, 8)
+                    ForEach(own) { site in OwnSiteRow(site: site) }
+                }
+
+                Text("Fra kataloget").font(Fonts.title(20)).padding(.top, 8)
+                Text("Udlejere, som appen er sat op til at læse. Du søger selv hos udlejeren.")
                     .font(Fonts.body(14)).foregroundStyle(Theme.muted)
-                ForEach(model.catalogue.sources) { s in SourceRow(source: s) }
+                ForEach(model.catalogue.sources.filter { !$0.userAdded }) { s in SourceRow(source: s) }
                 let gone = model.search.followed.filter { model.catalogue.source($0) == nil }
                 ForEach(gone, id: \.self) { id in
                     HStack {
@@ -191,6 +232,38 @@ struct SourcesScreen: View {
         }
         .screenBackground()
         .navigationTitle("Udlejere")
+        .sheet(isPresented: $adding) { AddSiteScreen() }
+    }
+}
+
+/// A page the user added: its state, and a way to stop following it.
+struct OwnSiteRow: View {
+    @Environment(AppModel.self) private var model
+    let site: UserSite
+    @State private var confirm = false
+
+    var body: some View {
+        let st = model.snap.sources[site.id]
+        let bad = [.broken, .refused, .noResponse].contains(st?.outcome)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(site.name).font(Fonts.headline(17))
+                    Text(URL(string: site.url)?.host() ?? site.url).font(Fonts.body(13)).foregroundStyle(Theme.muted)
+                }
+                Spacer()
+                Button("Fjern", role: .destructive) { confirm = true }.buttonStyle(SoftButtonStyle())
+            }
+            StatusText(text: st?.outcome == .broken ? "Siden kan ikke læses lige nu – tjek adressen, eller fjern siden"
+                             : LettingCore.StatusLine.sourceText(st, inCatalogue: true, now: Date()),
+                       color: bad ? Theme.warn : st?.outcome == .ok ? Theme.accent : Theme.muted)
+            Text(site.strict ? "Kun boliger, der kunne tjekkes mod dine krav" : "Besked om alle nye boliger")
+                .font(Fonts.caption(12)).foregroundStyle(Theme.muted)
+        }
+        .card()
+        .confirmationDialog("Stop med at følge \(site.name)?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Fjern siden", role: .destructive) { model.removeSite(site.id) }
+        }
     }
 }
 

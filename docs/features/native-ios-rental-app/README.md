@@ -8,6 +8,7 @@ Alt om iOS-appen fra R&D-sessionen (30. nov. 2026). Læs i denne rækkefølge.
 - Næste skridt: byg hele appen, enhed 1 og 3–8, så den kan installeres og vises i simulatoren. Testen (enhed 2) er sprunget over efter operatørens valg 2026-11-30 (D18, D-15).
 - Intet i `docs/features/native-ios-rental-app/` eller `docs/research/` er committet endnu.
 - Den nuværende løsning (Worker, agent, dashboard) skal køre urørt; alt nyt ligger i `ios/` og `.github/workflows/ios.yml`.
+- 2026-12-01: operatøren valgte at bygge "følg en hvilken som helst side" nu ("det skal være muligt at tilføje selv"), før testen på 3–5 sider og advokatvurderingen i D17/OI-3. Den juridiske vurdering skal stadig ske før App Store (se `ios/Release/checklist.md`). Kataloget har fået Balder og Taurus (revision 2).
 
 ## Dokumenter
 
@@ -27,7 +28,7 @@ Alt om iOS-appen fra R&D-sessionen (30. nov. 2026). Læs i denne rækkefølge.
 ## Operatørens valg, der ikke må laves om
 
 - Kun leje i Danmark; ingen automatisk ansøgning, betalt sprogmodel, server eller konti.
-- Katalog plus "følg en hvilken som helst side"; den sidste først i næste udgave (D2, D17).
+- Katalog plus "følg en hvilken som helst side" (D2). D17 (først i næste udgave) er ændret af operatøren 2026-12-01: bygget nu, juridisk vurdering før udgivelse.
 - Telefonens AI læser annoncer og vurderer bløde ønsker; ældre iPhones bruger ord (D3, D12).
 - Pendling: ét sted, én transportform, med grænse (D4).
 - Appen har sin egen kopi af kataloget (D16).

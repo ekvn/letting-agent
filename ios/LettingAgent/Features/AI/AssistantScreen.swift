@@ -62,7 +62,7 @@ struct AssistantScreen: View {
                 Button("Ryd samtalen", systemImage: "trash") { model.assistant.clear() }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.ink)
-                    .frame(width: 44, height: 44).background(Theme.card, in: Circle())
+                    .frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
             }
             .accessibilityLabel("Flere valg")
         }
@@ -101,7 +101,7 @@ struct AssistantScreen: View {
                         .font(Fonts.medium(13))
                         .foregroundStyle(Theme.ink)
                         .padding(.horizontal, 14).padding(.vertical, 9)
-                        .background(Theme.card, in: Capsule())
+                        .glassEffect(.regular.interactive(), in: .capsule)
                         .buttonStyle(.plain)
                 }
             }
@@ -130,7 +130,7 @@ struct AssistantScreen: View {
             .accessibilityLabel("Send")
             .padding(.trailing, 6)
         }
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 28))
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
     }
@@ -213,7 +213,7 @@ struct PickCard: View {
                     if let s = model.score(record) {
                         Text("\(s.value) %").font(Fonts.caption(11)).foregroundStyle(Theme.skyText)
                             .padding(.horizontal, 7).padding(.vertical, 4)
-                            .background(Color(hex: 0xD6E3FF), in: Capsule())
+                            .background(Color(hex: 0xE6F6EC), in: Capsule())
                             .padding(6)
                     }
                 }
