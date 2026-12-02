@@ -116,6 +116,8 @@ public struct SourceState: Codable, Hashable, Sendable {
     public var retryRequested = false
     public var lastNew = 0
     public var listCount = 0
+    /// How many of the listings on the page are available (not reserved or let). Optional: older stores lack it.
+    public var openCount: Int?
     public var lastBytes = 0
     public var lastMilliseconds = 0
 

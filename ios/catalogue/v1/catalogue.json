@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 2,
+  "revision": 3,
   "published": "2026-12-01",
   "sources": [
     {
@@ -258,7 +258,14 @@
             "selector": "img.swiper-slide-image",
             "attr": "data-lazy-src",
             "all": true
+          },
+          "status": {
+            "text": true,
+            "regex": "^(Occupied|Reserved|Rented|Let)\\b"
           }
+        },
+        "open_when": {
+          "status": null
         }
       },
       "detail": {

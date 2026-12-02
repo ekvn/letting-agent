@@ -173,7 +173,7 @@ struct CheckLog: View {
                         Text(LettingCore.StatusLine.sourceText(st, inCatalogue: model.catalogue.source(id) != nil, now: Date()))
                             .font(.footnote)
                         if let st {
-                            Text("\(st.listCount) boliger på siden · \(st.lastBytes / 1024) kB · \(st.lastMilliseconds) ms")
+                            Text("\(st.openCount.map { "\($0) ledige af " } ?? "")\(st.listCount) boliger på siden · \(st.lastBytes / 1024) kB · \(st.lastMilliseconds) ms")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

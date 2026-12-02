@@ -242,7 +242,7 @@ struct MatchCountBar: View {
                 Text("\(count) boliger passer lige nu")
                     .font(Fonts.headline(16)).foregroundStyle(Theme.ink)
                     .contentTransition(.numericText()).animation(.snappy, value: count)
-                Text("af \(total), appen har set hos dine udlejere").font(Fonts.caption(12)).foregroundStyle(Theme.muted)
+                Text("af \(total) ledige hos dine udlejere").font(Fonts.caption(12)).foregroundStyle(Theme.muted)
             }
             Spacer(minLength: 0)
         }

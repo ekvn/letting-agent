@@ -8,7 +8,8 @@ struct InsightsScreen: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let all = Array(model.snap.records.values)
+        // Only available homes: reserved and let ones are on some landlords' pages, but cannot be rented.
+        let all = model.snap.records.values.filter { $0.listing.open }
         let s = model.search
         // Only the areas the user searches in; Heimstaden alone lists all of Denmark.
         let records = (s.zipCodes.isEmpty && s.areas.isEmpty) ? all : all.filter {
@@ -179,13 +180,15 @@ struct InsightsScreen: View {
             Text("Udlejere").font(Fonts.headline(17))
             ForEach(model.search.followed, id: \.self) { id in
                 let st = model.snap.sources[id]
-                let count = records.filter { $0.listing.sourceId == id && $0.present }.count
+                let onPage = model.snap.records.values.filter { $0.listing.sourceId == id && $0.present }
+                let available = onPage.filter(\.listing.open).count
                 HStack {
                     Circle().fill(st?.outcome == .ok ? Theme.ok : st?.outcome == nil || st?.outcome == .notChecked ? Theme.muted : Theme.warn)
                         .frame(width: 8, height: 8)
                     Text(model.catalogue.source(id)?.landlord ?? id).font(Fonts.medium(15))
                     Spacer()
-                    Text("\(count) boliger nu").font(Fonts.body(14)).foregroundStyle(Theme.muted)
+                    Text(available == onPage.count ? "\(available) ledige" : "\(available) ledige af \(onPage.count)")
+                        .font(Fonts.body(14)).foregroundStyle(Theme.muted)
                 }
             }
         }

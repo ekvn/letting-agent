@@ -141,12 +141,22 @@ public enum Engine {
     }
 
     /// Whether this list gives a first check (seed) or a page that was changed (many new at once).
-    public static func newKind(listings: [Listing], known: Set<String>, firstCheck: Bool) -> (newCount: Int, seed: Bool, mass: Bool) {
+    public static func newKind(listings: [Listing], known: Set<String>, firstCheck: Bool, reopened: Int = 0) -> (newCount: Int, seed: Bool, mass: Bool) {
         let newCount = listings.filter { !known.contains($0.key) }.count
         if firstCheck { return (newCount, true, false) }
-        // More than 5 new and at least half the list: the page was changed, not 5 new homes (D-10).
-        let mass = newCount > 5 && newCount * 2 >= listings.count
+        // More than 5 new (or newly available) and at least half the list: the page was changed, not 5 new homes (D-10).
+        let changed = newCount + reopened
+        let mass = changed > 5 && changed * 2 >= listings.count
         return (newCount, false, mass)
+    }
+
+    /// Listings the app already knew as taken (reserved, let) that are available now. Like the cloud agent,
+    /// a home that becomes available again is news, and is decided once more.
+    static func reopened(_ listings: [Listing], in snap: StoreSnapshot) -> Set<String> {
+        Set(listings.filter { l in
+            guard l.open, let r = snap.records[l.key], !r.listing.open else { return false }
+            return r.notifyState == NotifyState.none || r.notifyState == .seeded
+        }.map(\.key))
     }
 
     static func isFirstCheck(_ sourceId: String, state: SourceState?, snapshot: StoreSnapshot) -> Bool {
@@ -158,9 +168,10 @@ public enum Engine {
         let known = Set(snapshot.records.keys)
         let kind = newKind(listings: listings, known: known, firstCheck: isFirstCheck(source.id, state: state, snapshot: snapshot))
         let search = snapshot.search
+        let back = reopened(listings, in: snapshot)
         let undecided = listings.filter { l in
             guard let r = snapshot.records[l.key] else { return false }
-            return r.notifyState == nil && r.detailState != .fetched && r.detailAttempts < 2
+            return (r.notifyState == nil || back.contains(l.key)) && r.detailState != .fetched && r.detailAttempts < 2
         }
         let new = (kind.seed || kind.mass) ? [] : listings.filter { !known.contains($0.key) }
         return (undecided + new).filter { l in
@@ -178,8 +189,9 @@ public enum Engine {
             let previous = snap.sources[f.sourceId]
             var st = f.state
             if let listings = f.listings {
+                let back = reopened(listings, in: snap)
                 let kind = newKind(listings: listings, known: Set(snap.records.keys),
-                                   firstCheck: isFirstCheck(f.sourceId, state: previous, snapshot: snap))
+                                   firstCheck: isFirstCheck(f.sourceId, state: previous, snapshot: snap), reopened: back.count)
                 var seen = Set<String>()
                 for l in listings {
                     seen.insert(l.key)
@@ -191,6 +203,12 @@ public enum Engine {
                         r.listing = l
                         r.lastSeenAt = now
                         r.present = true
+                        if back.contains(l.key), !kind.mass {
+                            // Available again: found now, and decided once more (one notification at most).
+                            r.notifyState = nil
+                            r.firstSeenAt = now
+                            r.mayHaveAppearedSince = previous?.lastCompletedAt
+                        }
                         snap.records[l.key] = r
                     } else {
                         var r = ListingRecord(listing: l, now: now)
@@ -205,7 +223,8 @@ public enum Engine {
                         snap.records[key] = nil
                     }
                 }
-                st.lastNew = kind.seed || kind.mass ? 0 : kind.newCount
+                st.lastNew = kind.seed || kind.mass ? 0 : kind.newCount + back.count
+                st.openCount = listings.filter(\.open).count
                 st.lastCompletedAt = st.lastAttemptAt ?? now
             }
             for (key, facts) in f.details {

@@ -192,9 +192,9 @@ import Testing
         #expect(Catalogue.accept(newer, over: current)?.revision == 20)
         #expect(Catalogue.accept(bundled, over: current) == nil) // same revision
         #expect(Catalogue.accept(Data("{not json".utf8), over: current) == nil)
-        #expect(Catalogue.accept(edited { $0["revision"] = 3; $0["schema"] = 2 }, over: current) == nil)
+        #expect(Catalogue.accept(edited { $0["revision"] = 9; $0["schema"] = 2 }, over: current) == nil)
         let badRegex = edited { root in
-            root["revision"] = 4
+            root["revision"] = 10
             var sources = root["sources"] as! [[String: Any]]
             var list = sources[0]["list"] as! [String: Any]
             list["skip_when"] = ["id": "(unclosed"]
@@ -203,7 +203,7 @@ import Testing
         }
         #expect(Catalogue.accept(badRegex, over: current) == nil)
         let otherHost = edited { root in
-            root["revision"] = 5
+            root["revision"] = 11
             var sources = root["sources"] as! [[String: Any]]
             var list = sources[0]["list"] as! [String: Any]
             list["url"] = "https://evil.example/list"
@@ -211,13 +211,13 @@ import Testing
             root["sources"] = sources
         }
         #expect(Catalogue.accept(otherHost, over: current) == nil)
-        let unknownField = edited { $0["revision"] = 6; $0["future"] = true }
-        #expect(Catalogue.accept(unknownField, over: current)?.revision == 6)
+        let unknownField = edited { $0["revision"] = 12; $0["future"] = true }
+        #expect(Catalogue.accept(unknownField, over: current)?.revision == 12)
     }
 
     @Test func choiceFallsBack() {
         let newer = edited { $0["revision"] = 20 }
-        #expect(CatalogueChoice.choose(bundled: bundled, lastWorking: nil, fetched: nil).catalogue.revision == 2)
+        #expect(CatalogueChoice.choose(bundled: bundled, lastWorking: nil, fetched: nil).catalogue.revision == 3)
         let fetched = CatalogueChoice.choose(bundled: bundled, lastWorking: nil, fetched: newer)
         #expect(fetched.catalogue.revision == 20 && fetched.saveAsLastWorking == newer)
         let broken = CatalogueChoice.choose(bundled: bundled, lastWorking: newer, fetched: Data("x".utf8))

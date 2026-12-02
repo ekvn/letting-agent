@@ -36,7 +36,8 @@ final class Assistant {
         thinking = true
         defer { thinking = false }
 
-        let records = Array(model.snap.records.values)
+        // Only homes that can be rented now (not reserved or let).
+        let records = model.snap.records.values.filter { $0.present && $0.listing.open }
         let hash = model.search.wishesHash
         let q = Ask.parse(question, places: Areas.placeIndex)
         var picks: [ListingRecord]

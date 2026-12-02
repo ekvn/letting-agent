@@ -101,6 +101,7 @@ public enum AutoReader {
     static let m2Re = try! NSRegularExpression(pattern: "(\\d{2,3}(?:[.,]\\d)?)\\s*(?:m²|m2|kvm|kvadratmeter)", options: .caseInsensitive)
     static let roomsRe = try! NSRegularExpression(pattern: "(\\d{1,2})\\s*-?\\s*(?:vær|værelse|rum\\b|room)", options: .caseInsensitive)
     static let zipRe = try! NSRegularExpression(pattern: "(?<![\\d.])([1-9]\\d{3})\\s+([A-ZÆØÅ][\\p{L}]+(?:\\s(?:[A-ZÆØÅ][\\p{L}]*|[NSØVC]{1,2}))?)")
+    static let takenRe = try! NSRegularExpression(pattern: "\\b(udlejet|reserveret|optaget|ikke ledig|solgt|occupied|reserved|rented out|not available|let agreed)\\b", options: .caseInsensitive)
     static let streetRe = try! NSRegularExpression(pattern: "([A-ZÆØÅ][\\p{L}.'\\-]+(?:\\s[\\p{L}.'\\-]+){0,3}\\s\\d{1,3}\\s?[A-Za-z]?(?:,\\s?(?:\\d{1,2}\\.?|st\\.?)\\s?(?:tv|th|mf|\\d{1,3})?\\.?)?)")
 
     static func facts(card: Element, anchor: Element, url: URL, id: String, source: Source?, pageURL: URL) -> Listing {
@@ -127,9 +128,11 @@ public enum AutoReader {
         let title = heading ?? titleAttr ?? String(text.prefix(80))
         let address = first(streetRe)?.trimmingCharacters(in: CharacterSet(charactersIn: " ,"))
         let image = (try? card.select("img[src]").first()?.absUrl("src")).flatMap { $0.hasPrefix("https://") ? $0 : nil }
+        // A card that says the home is taken is not available (it may become so later).
+        let taken = Text.matches(takenRe, text)
         return Listing(sourceId: source?.id ?? "auto", landlord: source?.landlord ?? pageURL.host() ?? "", id: id, url: url.absoluteString,
                        title: Text.clean(title), address: address, zip: zip, city: city, m2: m2, rooms: rooms, rent: rent,
-                       images: image.map { [$0] } ?? [], open: true)
+                       status: taken ? "taken" : nil, images: image.map { [$0] } ?? [], open: !taken)
     }
 }
 

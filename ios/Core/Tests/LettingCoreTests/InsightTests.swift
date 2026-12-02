@@ -160,3 +160,59 @@ import Testing
         #expect(out.snapshot.sources["u-taurus"]?.outcome == .ok)
     }
 }
+
+/// Only available homes count, and a home that becomes available again is news (like the cloud agent).
+@Suite struct AvailabilityTests {
+    @Test func takenHomesAreNotAvailable() throws {
+        let city = try ListReader.listings(Fixture.text("cityapartment/list.html"), source: Fixture.source("cityapartment"))
+        #expect(city.count == 7)
+        #expect(city.filter(\.open).count == 6) // one card says "Occupied"
+        let kereby = try ListReader.listings(Fixture.text("kereby/bolig.html"), source: Fixture.source("kereby"))
+        #expect(kereby.count == 17)
+        #expect(kereby.filter(\.open).count == 5) // the rest are reserved or let
+        // Kereby's taken homes have no page of their own, so the automatic reader only sees the available ones.
+        let auto = try #require(try AutoReader.detect(Fixture.text("kereby/bolig.html"), pageURL: URL(string: "https://kereby.dk/bolig/")!))
+        #expect(auto.listings.count == 5)
+        // A card that says it is taken is not available.
+        let html = """
+        <div><a href="/bolig/vej-1"><p>Vej 1, 2200 København N</p><p>60 m² 2 vær. 12.000 kr.</p></a></div>
+        <div><a href="/bolig/vej-2"><p>Vej 2, 2200 København N</p><p>Udlejet</p><p>70 m² 3 vær. 14.000 kr.</p></a></div>
+        <div><a href="/bolig/vej-3"><p>Vej 3, 2100 København Ø</p><p>55 m² 2 vær. 11.000 kr.</p></a></div>
+        """
+        let d = try #require(try AutoReader.detect(html, pageURL: URL(string: "https://udlejer.dk/boliger/")!))
+        #expect(d.listings.map(\.open) == [true, false, true])
+    }
+
+    @Test func aReservedHomeThatBecomesAvailableGivesOneNotification() async throws {
+        let site = FakeSite()
+        site.cards = [("1", 10000), ("2", 10000)]
+        let now = ISO8601DateFormatter().date(from: "2026-12-01T11:00:00Z")!
+        var snap = StoreSnapshot()
+        snap.search.followed = ["t"]
+        snap.search.notify.quietEnabled = false
+        let tz = TimeZone(identifier: "Europe/Copenhagen")!
+        var out = await Engine.check(catalogue: site.catalogue, snapshot: snap, trigger: .open, start: now, timeZone: tz,
+                                     fetch: site.fetch, commute: nil, clock: { now })
+        // Pretend listing 2 was reserved when it was first seen.
+        snap = out.snapshot
+        snap.records["t:2"]?.listing.open = false
+        let later = now.addingTimeInterval(16 * 60)
+        out = await Engine.check(catalogue: site.catalogue, snapshot: snap, trigger: .open, start: later, timeZone: tz,
+                                 fetch: site.fetch, commute: nil, clock: { later })
+        #expect(out.toPost == ["t:2"])
+        #expect(out.snapshot.records["t:2"]?.firstSeenAt == later)
+        #expect(out.snapshot.sources["t"]?.openCount == 2)
+        // Seen again: no second notification.
+        var posted = out.snapshot
+        Delivery.markPosted(out.toPost, in: &posted)
+        let again = await Engine.check(catalogue: site.catalogue, snapshot: posted, trigger: .open, start: later.addingTimeInterval(16 * 60),
+                                       timeZone: tz, fetch: site.fetch, commute: nil, clock: { later.addingTimeInterval(16 * 60) })
+        #expect(again.toPost.isEmpty)
+    }
+
+    @Test func oldStoresWithoutOpenCountStillLoad() throws {
+        let old = #"{"id":"kereby","outcome":"ok","retryRequested":false,"lastNew":0,"listCount":17,"lastBytes":1,"lastMilliseconds":1}"#
+        let st = try JSONDecoder().decode(SourceState.self, from: Data(old.utf8))
+        #expect(st.listCount == 17 && st.openCount == nil)
+    }
+}

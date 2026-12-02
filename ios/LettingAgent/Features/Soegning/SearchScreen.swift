@@ -67,7 +67,7 @@ struct SearchScreen: View {
             }
             .scrollIndicators(.hidden)
             .safeAreaInset(edge: .bottom) {
-                MatchCountBar(count: matching, total: model.snap.records.values.filter(\.present).count)
+                MatchCountBar(count: matching, total: model.snap.records.values.filter { $0.present && $0.listing.open }.count)
                     .padding(.bottom, 8)
             }
             .screenBackground()
@@ -90,7 +90,7 @@ struct SearchScreen: View {
     private var market: [ListingRecord] {
         let d = draft
         return model.snap.records.values.filter { r in
-            r.present && ((d.zipCodes.isEmpty && d.areas.isEmpty) || Filters.zipMatches(r.listing.zip, d.zipCodes)
+            r.present && r.listing.open && ((d.zipCodes.isEmpty && d.areas.isEmpty) || Filters.zipMatches(r.listing.zip, d.zipCodes)
                 || Filters.areaMatches(city: r.listing.city, address: r.listing.address, d.areas))
         }
     }

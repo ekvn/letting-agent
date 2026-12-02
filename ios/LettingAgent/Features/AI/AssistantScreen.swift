@@ -54,7 +54,7 @@ struct AssistantScreen: View {
                 Text("Letting AI").font(Fonts.headline(17)).foregroundStyle(Theme.ink)
                 HStack(spacing: 5) {
                     Circle().fill(Theme.ok).frame(width: 6, height: 6)
-                    Text("Kender \(model.snap.records.count) boliger").font(Fonts.caption(12)).foregroundStyle(Theme.muted)
+                    Text("Kender \(model.snap.records.values.filter { $0.present && $0.listing.open }.count) ledige boliger").font(Fonts.caption(12)).foregroundStyle(Theme.muted)
                 }
             }
             Spacer()
