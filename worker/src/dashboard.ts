@@ -451,7 +451,7 @@ async function handleUiApi(request: Request, env: Env, url: URL, now: Date, ctx:
 /** Needed by the login page, the public demo and "add to home screen" (fetched without the cookie). */
 const PUBLIC_ASSETS = new Set(["/sw.js", "/favicon.svg", "/style.css", "/app.js", "/i18n.js", "/theme.js", "/buy-me-a-coffee.png",
   "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/geo/dk-areas.json",
-  "/fonts/schibsted-grotesk-latin-wght.woff2", "/fonts/OFL.txt"]);
+  "/fonts/funnel-display-latin-wght.woff2", "/fonts/funnel-sans-latin-wght.woff2", "/fonts/OFL.txt"]);
 
 export async function handleDashboard(request: Request, env: Env, now = new Date()): Promise<Response | null> {
   if (env.DASHBOARD_ENABLED === "false" || !env.DASHBOARD_PASSWORD || !env.ASSETS) return null;
